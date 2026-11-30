@@ -1,0 +1,31 @@
+apiVersion: v2
+name: bentloy
+description: API gateway that deploys and serves MLflow models on Kubernetes with BentoML, building one model image per model with Kaniko.
+
+# A chart can be either an 'application' or a 'library' chart.
+type: application
+
+# This is the chart version. This version number should be incremented each time you make changes
+# to the chart and its templates, including the app version.
+# Versions are expected to follow Semantic Versioning (https://semver.org/)
+version: 0.0.1
+
+# This is the version number of the application being deployed.
+appVersion: "0.0.1"
+
+keywords:
+  - mlops
+  - machine-learning
+  - model-serving
+  - bentoml
+  - mlflow
+  - kaniko
+home: https://github.com/ertis-research/bentloy
+sources:
+  - https://github.com/ertis-research/bentloy
+
+dependencies:
+  - name: mlflow
+    version: 0.0.1
+    repository: "https://ertis-research.github.io/helm-charts/"
+    condition: mlflow.enabled

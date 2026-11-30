@@ -1,0 +1,6 @@
+dependencies:
+- name: mlflow
+  repository: https://ertis-research.github.io/helm-charts/
+  version: 0.0.1
+digest: sha256:16c7fc1f5a63ddb66ce91e255836f13029a7dedc42d051400ece05c19f8a4bf3
+generated: "2026-11-26T11:43:06.3318558+02:00"

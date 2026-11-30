@@ -1,0 +1,7 @@
+# Values for manual testing of the bentloy chart, `helm lint` and `helm template`.
+# All values are generic placeholders and do not point to a real registry.
+registry:
+  server: registry.example.com
+  namespace: bentloy
+  username: test-user
+  password: test-password

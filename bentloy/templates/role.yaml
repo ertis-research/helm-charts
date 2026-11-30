@@ -1,0 +1,29 @@
+{{- if .Values.rbac.create }}
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ include "bentloy.gatewayName" . }}
+  labels:
+    {{- include "bentloy.labels" . | nindent 4 }}
+# Minimal permissions for the API calls the gateway makes. The model, build and deletion pods are
+# created by the Deployment and Job controllers and removed by the garbage collector, not by the gateway.
+rules:
+  # Find the build, deletion and model pods to read their logs.
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list"]
+  - apiGroups: [""]
+    resources: ["pods/log"]
+    verbs: ["get"]
+  # Discover, create or update (merge patch) and delete the model Services and Deployments.
+  - apiGroups: [""]
+    resources: ["services"]
+    verbs: ["get", "list", "create", "patch", "delete"]
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    verbs: ["get", "list", "create", "patch", "delete"]
+  # Run and track the Kaniko build Jobs and the image deletion Jobs.
+  - apiGroups: ["batch"]
+    resources: ["jobs"]
+    verbs: ["get", "create", "delete"]
+{{- end }}

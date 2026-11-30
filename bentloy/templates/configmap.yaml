@@ -1,0 +1,26 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "bentloy.gatewayName" . }}
+  labels:
+    {{- include "bentloy.labels" . | nindent 4 }}
+data:
+  K8S_NAMESPACE: {{ .Release.Namespace | quote }}
+  MLFLOW_TRACKING_URI: {{ include "bentloy.mlflow.trackingUri" . | quote }}
+  REGISTRY_SERVER: {{ .Values.registry.server | quote }}
+  REGISTRY_NAMESPACE: {{ .Values.registry.namespace | quote }}
+  MODEL_BASE_IMAGE: {{ include "bentloy.modelBaseImage" . | quote }}
+  MODEL_REGISTRY_SECRET: {{ include "bentloy.registrySecretName" . | quote }}
+  KANIKO_IMAGE: {{ include "bentloy.kanikoImage" . | quote }}
+  KANIKO_SKIP_TLS_VERIFY: {{ .Values.kaniko.skipTlsVerify | toString | quote }}
+  KANIKO_CACHE: {{ .Values.kaniko.cache | toString | quote }}
+  MODEL_SERVICE_PREFIX: {{ .Values.models.servicePrefix | quote }}
+  AUTO_DEPLOY_ENABLED: {{ .Values.deploy.autoDeployEnabled | toString | quote }}
+  DEPLOY_BUILD_TIMEOUT_SEC: {{ .Values.deploy.buildTimeoutSec | int | quote }}
+  DEPLOY_ROLLOUT_TIMEOUT_SEC: {{ .Values.deploy.rolloutTimeoutSec | int | quote }}
+  {{- with .Values.models.urlTemplate }}
+  MODEL_URL_TEMPLATE: {{ . | quote }}
+  {{- end }}
+  {{- if not (kindIs "invalid" .Values.models.pipExtraIndexUrl) }}
+  MODEL_PIP_EXTRA_INDEX_URL: {{ .Values.models.pipExtraIndexUrl | quote }}
+  {{- end }}
