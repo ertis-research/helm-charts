@@ -2539,6 +2539,33 @@ entries:
     urls:
     - charts/OpenTwins-MongoDB-0.1.0.tgz
     version: 0.1.0
+  bentloy:
+  - apiVersion: v2
+    appVersion: 0.0.1
+    created: "2026-11-30T15:43:41.464040077Z"
+    dependencies:
+    - condition: mlflow.enabled
+      name: mlflow
+      repository: https://ertis-research.github.io/helm-charts/
+      version: 0.0.1
+    description: API gateway that deploys and serves MLflow models on Kubernetes with
+      BentoML, building one model image per model with Kaniko.
+    digest: f0173aa765df682806383fd17fca2f90bf3a7bb688d9f45869a97be4e07a9676
+    home: https://github.com/ertis-research/bentloy
+    keywords:
+    - mlops
+    - machine-learning
+    - model-serving
+    - bentoml
+    - mlflow
+    - kaniko
+    name: bentloy
+    sources:
+    - https://github.com/ertis-research/bentloy
+    type: application
+    urls:
+    - https://github.com/ertis-research/helm-charts/releases/download/bentloy-0.0.1/bentloy-0.0.1.tgz
+    version: 0.0.1
   kmlops:
   - apiVersion: v2
     appVersion: 0.0.1
@@ -2919,4 +2946,4 @@ entries:
     urls:
     - https://github.com/ertis-research/helm-charts/releases/download/opentwinsv2-0.0.1/opentwinsv2-0.0.1.tgz
     version: 0.0.1
-generated: "2026-11-26T09:30:27.651990904Z"
+generated: "2026-11-30T15:43:41.464136413Z"
