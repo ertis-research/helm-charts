@@ -41,6 +41,16 @@ spec:
               value: {{ .Values.opentwinsv2.twins.dapr.appId | default (printf "%s-twins-service" (include "opentwinsv2.fullname" .)) | quote }}
             - name: Dapr__Things
               value: {{ .Values.opentwinsv2.things.dapr.appId | default (printf "%s-things-service" (include "opentwinsv2.fullname" .)) | quote }}
+            - name: ConnectionNamespace
+              value: {{ include "opentwinsv2.connectionNamespace" . | quote }}
+            - name: BenthosWorker__Image
+              value: "{{ .Values.opentwinsv2.orchestration.benthosWorker.image.repository }}:{{ .Values.opentwinsv2.orchestration.benthosWorker.image.tag }}"
+            - name: BenthosWorker__PullPolicy
+              value: {{ .Values.opentwinsv2.orchestration.benthosWorker.image.pullPolicy | quote }}
+            - name: Kafka__Brokers
+              value: {{ include "opentwinsv2.kafkaBrokers" . | quote }}
+            - name: Kafka__Topic
+              value: {{ .Values.opentwinsv2.orchestration.kafka.topic | quote }}
             {{- if .Values.opentwinsv2.orchestration.extraEnv }}
             {{- toYaml .Values.opentwinsv2.orchestration.extraEnv | nindent 12 }}
             {{- end }}

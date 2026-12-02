@@ -1,0 +1,16 @@
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ include "opentwinsv2.connectionsRoleName" . }}
+  namespace: {{ include "opentwinsv2.connectionNamespace" . }}
+  labels:
+    {{- include "opentwinsv2.labels" . | nindent 4 }}
+    app.kubernetes.io/component: orchestration
+subjects:
+- kind: ServiceAccount
+  name: {{ include "opentwinsv2.fullname" . }}-opentwinsv2-sa
+  namespace: {{ .Release.Namespace }}
+roleRef:
+  kind: Role
+  name: {{ include "opentwinsv2.connectionsRoleName" . }}
+  apiGroup: rbac.authorization.k8s.io

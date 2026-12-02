@@ -1,13 +1,11 @@
 apiVersion: rbac.authorization.k8s.io/v1
-kind: ClusterRole
+kind: Role
 metadata:
   name: {{ include "opentwinsv2.fullname" . }}-opentwinsv2-manager-role
+  namespace: {{ .Release.Namespace }}
   labels:
     {{- include "opentwinsv2.labels" . | nindent 4 }}
 rules:
-- apiGroups: [""]
-  resources: ["namespaces"]
-  verbs: ["get", "list", "create"]
 - apiGroups: ["apps"]
   resources: ["deployments"]
   verbs: ["get", "list", "patch", "watch"]

@@ -1,0 +1,26 @@
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ include "opentwinsv2.connectionsRoleName" . }}
+  namespace: {{ include "opentwinsv2.connectionNamespace" . }}
+  labels:
+    {{- include "opentwinsv2.labels" . | nindent 4 }}
+    app.kubernetes.io/component: orchestration
+rules:
+# Orchestration checks at startup that the connection namespace exists.
+- apiGroups: [""]
+  resources: ["namespaces"]
+  resourceNames: [{{ include "opentwinsv2.connectionNamespace" . | quote }}]
+  verbs: ["get"]
+- apiGroups: [""]
+  resources: ["pods"]
+  verbs: ["get", "list", "create", "delete"]
+- apiGroups: [""]
+  resources: ["pods/log"]
+  verbs: ["get"]
+- apiGroups: [""]
+  resources: ["configmaps"]
+  verbs: ["get", "create", "update", "delete"]
+- apiGroups: [""]
+  resources: ["secrets"]
+  verbs: ["get", "create", "update"]

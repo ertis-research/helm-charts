@@ -45,7 +45,90 @@ helm repo add ertis https://ertis-research.github.io/helm-charts/
 helm repo update
 
 # 2. Install the chart
-helm upgrade --install opentwinsv2-dev ertis/opentwinsv2 -n opentwinsv2 --wait --dependency-update
+helm upgrade --install opentwinsv2-dev ertis/opentwinsv2 -n opentwinsv2 --wait
+```
+
+#### Clusters with Dapr already installed
+
+Dapr is a cluster-wide control plane and must be installed only once per cluster. If your cluster already runs Dapr (for example, a `dapr` release in the `dapr-system` namespace), disable the bundled Dapr and Dapr Dashboard so that OpenTwinsv2 uses the existing installation:
+
+```bash
+helm upgrade --install opentwinsv2-dev ertis/opentwinsv2 -n opentwinsv2 --wait \
+  --set dapr.enabled=false \
+  --set dapr-dashboard.enabled=false
+```
+
+Otherwise the installation fails because the Dapr CRDs already exist and are managed by the running Dapr operator, with an error similar to:
+
+```text
+Error: failed to install CRD crds/subscription.yaml: conflict occurred while applying object /subscriptions.dapr.io ... conflict with "operator"
+```
+
+> [!NOTE]
+> The existing Dapr control plane should be a version compatible with the one bundled in this chart (see the [Dependencies](#-dependencies) table). If it is older, upgrade the existing Dapr release instead of installing a second one.
+
+#### Several releases in the same cluster
+
+The chart can be installed in several namespaces of the same cluster, even with the same release name. Install only one release per namespace, because some resources (such as Redpanda) have fixed names. Dapr is shared by the whole cluster, so only one release may install it: disable it in the others as described above.
+
+#### Namespace for connections
+
+The orchestration service creates its connections (Benthos pods with their ConfigMaps and Secrets) in the release namespace. To use another one, create it first and set `opentwinsv2.orchestration.connectionNamespace`. The chart then creates the required Role and RoleBinding in that namespace:
+
+```bash
+kubectl create namespace my-connections
+helm upgrade --install opentwinsv2-dev ertis/opentwinsv2 -n opentwinsv2 --wait   --set opentwinsv2.orchestration.connectionNamespace=my-connections
+```
+
+#### Choosing the Kafka broker
+
+`global.opentwinsv2.kafka.provider` selects the broker used by Dapr, the connections and Kafka UI:
+
+| Provider | Description | Required values |
+|---|---|---|
+| `redpanda` (default) | Redpanda deployed by this chart | None |
+| `kafka` | Single-node Apache Kafka deployed by this chart | `redpanda.enabled=false` |
+| `external` | Existing Kafka-compatible broker, without TLS or authentication | `redpanda.enabled=false`, `global.opentwinsv2.kafka.externalBrokers` |
+
+For example, to use an external broker:
+
+```yaml
+global:
+  opentwinsv2:
+    kafka:
+      provider: external
+      externalBrokers: <host>:<port>
+redpanda:
+  enabled: false
+```
+
+> [!IMPORTANT]
+> Changing the provider does not migrate the stored data. Connections created before the change must be recreated.
+
+### Accessing the platform
+
+By default, the following services are exposed outside the cluster as `NodePort` services:
+
+- **Orchestration**: the platform's entry point.
+- **Mosquitto**: the MQTT broker that receives data from devices.
+- **Kafka UI** and **Ratel** (Dgraph UI): web interfaces for inspecting the platform's data.
+- **Dapr Dashboard**: web interface for inspecting Dapr (only when `dapr-dashboard.enabled` is `true`).
+
+Their node ports are assigned by Kubernetes, so several releases can coexist in the same cluster. Every other component (databases, Redpanda, Grafana) uses `ClusterIP` and is only reachable from inside the cluster.
+
+To find the assigned node ports:
+
+```bash
+kubectl get svc -n opentwinsv2 opentwinsv2-dev-orchestration opentwinsv2-dev-mosquitto opentwinsv2-dev-kafka-ui opentwinsv2-dev-dgraph-ratel
+
+# Only if the bundled Dapr Dashboard is enabled
+kubectl get svc -n opentwinsv2 dapr-dashboard
+```
+
+To fix a specific node port, set `opentwinsv2.orchestration.service.nodePort` or `mosquitto.service.mosquitto.ports.mqtt.nodePort`. Make sure no other Service in the cluster already uses it. To open an internal UI temporarily, use `kubectl port-forward`, for example:
+
+```bash
+kubectl port-forward -n opentwinsv2 svc/opentwinsv2-dev-grafana 3000:80
 ```
 
 ### Uninstallation
@@ -82,7 +165,7 @@ This chart is a composite of several open-source subcharts. Components marked as
 |---|---|---|---|---|
 | Grafana | `grafana` | ~13.2.2 | [Link](https://artifacthub.io/packages/helm/grafana-community/grafana/13.2.2) | Essential |
 | Mosquitto (MQTT broker) | `app-template` (alias `mosquitto`) | ~5.1.0 | [Link](https://github.com/bjw-s-labs/helm-charts/tree/main/charts/other/app-template) | Essential |
-| Redpanda | `redpanda` | ~26.2.3 | [Link](https://artifacthub.io/packages/helm/redpanda-data/redpanda/26.2.3) | Essential |
+| Redpanda | `redpanda` | ~26.2.3 | [Link](https://artifacthub.io/packages/helm/redpanda-data/redpanda/26.2.3) | Default Kafka provider |
 | Dgraph | `dgraph` | ~24.1.4 | [Link](https://artifacthub.io/packages/helm/dgraph/dgraph/24.1.4) | Essential |
 | Redis | `redis` | ~0.34.32 | [Link](https://artifacthub.io/packages/helm/cloudpirates-redis/redis/0.34.32) | Essential |
 | TimescaleDB | `timescaledb` | ~0.13.10 | [Link](https://artifacthub.io/packages/helm/cloudpirates-timescaledb/timescaledb/0.13.10) | Essential |
@@ -98,4 +181,4 @@ For the full list of configurable values, defaults, and advanced options for any
 
 See the repository's main `LICENSE` file for licensing terms of OpenTwins itself. Each dependency listed above retains its own license, please review them individually before deploying to a production environment.
 
-> **A note on Redpanda:** Its Community Edition operates under the **Business Source License (BSL)** (which is free and source-available, converting to Apache 2.0 after 4 years, but restricts offering it as a commercial managed streaming service to third parties). If these terms conflict with your use case, you can simply disable the Redpanda dependency (`redpanda.enabled: false`) and point OpenTwins to any other Kafka-compatible broker (e.g., Apache Kafka via Strimzi).
+> **A note on Redpanda:** Its Community Edition operates under the **Business Source License (BSL)** (which is free and source-available, converting to Apache 2.0 after 4 years, but restricts offering it as a commercial managed streaming service to third parties). If these terms conflict with your use case, you can use Apache Kafka or an external broker instead (see [Choosing the Kafka broker](#choosing-the-kafka-broker)).

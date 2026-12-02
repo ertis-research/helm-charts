@@ -9,6 +9,6 @@ spec:
   version: v1
   metadata:
   - name: brokers
-    value: "opentwinsv2-redpanda.{{ .Release.Namespace }}.svc.cluster.local:{{ .Values.redpanda.listeners.kafka.port }}"
+    value: {{ include "opentwinsv2.kafkaBrokers" . | quote }}
   - name: authType
     value: "none"

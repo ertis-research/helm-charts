@@ -1,0 +1,19 @@
+{{- if eq .Values.global.opentwinsv2.kafka.provider "kafka" }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: opentwinsv2-kafka
+  labels:
+    {{- include "opentwinsv2.labels" . | nindent 4 }}
+    app.kubernetes.io/component: kafka
+spec:
+  type: ClusterIP
+  selector:
+    {{- include "opentwinsv2.selectorLabels" . | nindent 4 }}
+    app.kubernetes.io/component: kafka
+  ports:
+    - name: kafka
+      port: 9092
+      targetPort: kafka
+      protocol: TCP
+{{- end }}

@@ -1,226 +1,536 @@
+# -- Values shared with the subcharts.
+global:
+  # -- OpenTwins settings shared with the subcharts.
+  opentwinsv2:
+    # -- Kafka broker used by Dapr, the connections and Kafka UI.
+    kafka:
+      # -- Kafka provider. `redpanda` deploys Redpanda (leave `redpanda.enabled` unset), `kafka` deploys a
+      # single-node Apache Kafka (see `opentwinsv2.apacheKafka`), and `external` uses an existing Kafka-compatible
+      # broker (requires `externalBrokers`). `kafka` and `external` require `redpanda.enabled: false`.
+      # Changing it does not migrate the stored data, and existing connections must be recreated.
+      provider: redpanda
+      # -- Comma-separated list of brokers (`host:port`) used only when `provider` is `external`. They must be
+      # reachable from the cluster without TLS or authentication, and either create topics automatically or
+      # have them created beforehand.
+      externalBrokers: ""
+
+# -- OpenTwins services and the settings they share.
 opentwinsv2:
+  # -- Apache Kafka deployed by this chart. Used only when `global.opentwinsv2.kafka.provider` is `kafka`.
+  apacheKafka:
+    # -- Container image of Apache Kafka.
+    image:
+      # -- Image repository. It must be compatible with the official `apache/kafka` image.
+      repository: apache/kafka
+      # -- Image tag. Changing it upgrades or downgrades Kafka over the stored data; downgrades may not be supported.
+      tag: "4.4.0"
+      # -- Image pull policy. `IfNotPresent` pulls the image only if the node does not have it, `Always` checks
+      # the registry every time the pod starts, and `Never` requires the image to be already present on the node.
+      pullPolicy: IfNotPresent
+    # -- JVM memory options. Keep the maximum heap below `resources.limits.memory`.
+    heapOpts: "-Xms512m -Xmx512m"
+    # -- Storage for the Kafka data.
+    persistence:
+      # -- Store the data in a PersistentVolumeClaim. If `false`, data is lost when the pod is removed.
+      # The claim is deleted when the release is uninstalled.
+      enabled: true
+      # -- Storage class of the claim. Leave empty to use the default one of the cluster.
+      storageClass: ""
+      # -- Size of the claim.
+      size: 8Gi
+    # -- Pod security context.
+    podSecurityContext:
+      # -- Group that owns the mounted volume, so that Kafka can write to it.
+      fsGroup: 1000
+    # -- Container security context.
+    securityContext:
+      # -- Allow the process to gain more privileges than its parent. Keep `false` unless the image requires it.
+      allowPrivilegeEscalation: false
+      # -- Require the container to run as a non-root user.
+      runAsNonRoot: true
+      # -- User that runs Kafka. `1000` is the user of the official image.
+      runAsUser: 1000
+    # -- Timing of the readiness probe, which checks the Kafka port.
+    readinessProbe:
+      # -- Seconds to wait before the first check.
+      initialDelaySeconds: 10
+      # -- Seconds between checks.
+      periodSeconds: 10
+    # -- Timing of the liveness probe, which checks the Kafka port and restarts the container if it fails.
+    livenessProbe:
+      # -- Seconds to wait before the first check.
+      initialDelaySeconds: 60
+      # -- Seconds between checks.
+      periodSeconds: 20
+    # -- Resource requests and limits of the container.
+    resources:
+      # -- Resources reserved for the container.
+      requests:
+        # -- CPU reserved.
+        cpu: 250m
+        # -- Memory reserved.
+        memory: 1Gi
+      # -- Maximum resources of the container.
+      limits:
+        # -- Memory limit. The container is restarted if it exceeds it.
+        memory: 1536Mi
+
+  # -- PostgreSQL connection string used by the OpenTwins services, in the form
+  # `Host=...;Port=...;Database=...;Username=...;Password=...;`. Leave empty to build it from the bundled TimescaleDB.
+  # Setting it does not change the database that the initialization job prepares, which is always the bundled one.
+  # It contains a password, so do not commit it.
   connectionString: ""
 
+  # -- Events service, which routes events between things.
   events:
+    # -- Number of pods. Values greater than `1` use more resources.
     replicaCount: 1
-    
+
+    # -- Container image of the events service.
     image:
+      # -- Image repository. The nodes must be able to pull from it.
       repository: docker.ertis.uma.es/opentwinsv2-release/opentwinsv2-events
+      # -- Image tag. Changing it deploys another version of the service.
       tag: "0.0.1"
+      # -- Image pull policy. `Always` checks the registry every time a pod starts, `IfNotPresent` pulls the image only if
+      # the node does not have it, and `Never` requires the image to be already present on the node.
       pullPolicy: Always
 
+    # -- Kubernetes Service of the events service.
     service:
-      type: NodePort
-      port: 80           
-      targetPort: 8080    
-      nodePort: 32095
+      # -- Kubernetes Service type for the events service.
+      # `ClusterIP` exposes it only inside the cluster (recommended, it is consumed by other OpenTwins services),
+      # `NodePort` also exposes it on every node, and `LoadBalancer` requests an external load balancer.
+      type: ClusterIP
+      # -- Port exposed by the Service.
+      port: 80
+      # -- Container port the Service forwards traffic to. Keep `8080`: Dapr always uses that port to reach the service.
+      targetPort: 8080
+      # -- Node port used only when `service.type` is `NodePort`.
+      # Leave empty to let Kubernetes assign a free port and avoid collisions with other releases in the cluster.
+      nodePort: ""
 
+    # -- Dapr settings of the events service.
     dapr:
+      # -- Dapr application ID. It must be unique in the namespace. Leave empty to use `<fullname>-events-service`.
       appId: ""
+      # -- Name of an existing Dapr Configuration in the release namespace. Leave empty to use the one created by this chart.
       config: ""
 
+    # -- Additional environment variables of the container, in Kubernetes `env` format. They override chart variables with the same name.
     extraEnv: []
-    # - name: OTRA_VARIABLE
-    #   value: "mi-valor"
+    # - name: MY_VARIABLE
+    #   value: "my-value"
 
+  # -- Things service, which manages things and their state.
   things:
+    # -- Number of pods. Values greater than `1` use more resources.
     replicaCount: 1
-    
+
+    # -- Container image of the things service.
     image:
+      # -- Image repository. The nodes must be able to pull from it.
       repository: docker.ertis.uma.es/opentwinsv2-release/opentwinsv2-things
+      # -- Image tag. Changing it deploys another version of the service.
       tag: "0.0.1"
+      # -- Image pull policy. `Always` checks the registry every time a pod starts, `IfNotPresent` pulls the image only if
+      # the node does not have it, and `Never` requires the image to be already present on the node.
       pullPolicy: Always
 
+    # -- Kubernetes Service of the things service.
     service:
-      type: NodePort
-      port: 80           
-      targetPort: 8080    
-      nodePort: 32096
+      # -- Kubernetes Service type for the things service.
+      # `ClusterIP` exposes it only inside the cluster (recommended, it is consumed by other OpenTwins services),
+      # `NodePort` also exposes it on every node, and `LoadBalancer` requests an external load balancer.
+      type: ClusterIP
+      # -- Port exposed by the Service.
+      port: 80
+      # -- Container port the Service forwards traffic to. Keep `8080`: Dapr always uses that port to reach the service.
+      targetPort: 8080
+      # -- Node port used only when `service.type` is `NodePort`.
+      # Leave empty to let Kubernetes assign a free port and avoid collisions with other releases in the cluster.
+      nodePort: ""
 
+    # -- Dapr settings of the things service.
     dapr:
+      # -- Dapr application ID. It must be unique in the namespace. Leave empty to use `<fullname>-things-service`.
       appId: ""
+      # -- Name of an existing Dapr Configuration in the release namespace. Leave empty to use the one created by this chart.
       config: ""
 
+    # -- Additional environment variables of the container, in Kubernetes `env` format. They override chart variables with the same name.
     extraEnv: []
-    # - name: OTRA_VARIABLE
-    #   value: "mi-valor"
+    # - name: MY_VARIABLE
+    #   value: "my-value"
 
+  # -- Twins service, which manages digital twins in Dgraph.
   twins:
+    # -- Number of pods. Values greater than `1` use more resources.
     replicaCount: 1
-      
+
+    # -- Container image of the twins service.
     image:
+      # -- Image repository. The nodes must be able to pull from it.
       repository: docker.ertis.uma.es/opentwinsv2-release/opentwinsv2-twins
+      # -- Image tag. Changing it deploys another version of the service.
       tag: "0.0.1"
+      # -- Image pull policy. `Always` checks the registry every time a pod starts, `IfNotPresent` pulls the image only if
+      # the node does not have it, and `Never` requires the image to be already present on the node.
       pullPolicy: Always
 
+    # -- Kubernetes Service of the twins service.
     service:
-      type: NodePort
-      port: 80           
-      targetPort: 8080    
-      nodePort: 32097
+      # -- Kubernetes Service type for the twins service.
+      # `ClusterIP` exposes it only inside the cluster (recommended, it is consumed by other OpenTwins services),
+      # `NodePort` also exposes it on every node, and `LoadBalancer` requests an external load balancer.
+      type: ClusterIP
+      # -- Port exposed by the Service.
+      port: 80
+      # -- Container port the Service forwards traffic to. Keep `8080`: Dapr always uses that port to reach the service.
+      targetPort: 8080
+      # -- Node port used only when `service.type` is `NodePort`.
+      # Leave empty to let Kubernetes assign a free port and avoid collisions with other releases in the cluster.
+      nodePort: ""
 
+    # -- Dapr settings of the twins service.
     dapr:
+      # -- Dapr application ID. It must be unique in the namespace. Leave empty to use `<fullname>-twins-service`.
       appId: ""
+      # -- Name of an existing Dapr Configuration in the release namespace. Leave empty to use the one created by this chart.
       config: ""
 
+    # -- Additional environment variables of the container, in Kubernetes `env` format. They override chart variables with the same name.
     extraEnv: []
-    # - name: OTRA_VARIABLE
-    #   value: "mi-valor"
-    
+    # - name: MY_VARIABLE
+    #   value: "my-value"
+
+  # -- Orchestration service, which is the entry point of the platform and manages the connections.
   orchestration:
+    # -- Namespace where the orchestration service creates the connections (Benthos pods with their ConfigMaps and Secrets).
+    # Leave empty to use the release namespace (recommended). If another namespace is set, it must already exist, the user
+    # installing the chart must be allowed to create Roles in it, and the chart grants the service access to that namespace,
+    # including its Secrets. Changing it does not move existing connections.
+    connectionNamespace: ""
+    # -- Kafka settings of the connections. The brokers are selected with `global.opentwinsv2.kafka`.
+    # Changes apply only to connections created afterwards; existing ones must be recreated.
+    kafka:
+      # -- Topic where connections publish data. It must match the topic that the events service consumes.
+      topic: opentwinsv2.events
+    # -- Settings of the Benthos pods that the orchestration service creates for each connection.
+    # Changes apply only to pods created afterwards; existing connections keep their current image.
+    benthosWorker:
+      # -- Container image used by the Benthos pods.
+      image:
+        # -- Image repository. It must be pullable from the connection namespace.
+        repository: jeffail/benthos
+        # -- Image tag. `latest` may change over time; set a specific tag for reproducible deployments.
+        tag: latest
+        # -- Image pull policy. `IfNotPresent` pulls the image only if the node does not have it, `Always` checks
+        # the registry every time a pod starts, and `Never` requires the image to be already present on the node.
+        pullPolicy: IfNotPresent
+    # -- Number of pods. Values greater than `1` use more resources.
     replicaCount: 1
-      
+
+    # -- Container image of the orchestration service.
     image:
+      # -- Image repository. The nodes must be able to pull from it.
       repository: docker.ertis.uma.es/opentwinsv2-release/opentwinsv2-orchestration
+      # -- Image tag. Changing it deploys another version of the service.
       tag: "0.0.1"
+      # -- Image pull policy. `Always` checks the registry every time a pod starts, `IfNotPresent` pulls the image only if
+      # the node does not have it, and `Never` requires the image to be already present on the node.
       pullPolicy: Always
 
+    # -- Kubernetes Service of the orchestration service.
     service:
+      # -- Kubernetes Service type for the orchestration service, the external entry point of the platform.
+      # `NodePort` exposes it on every node using `service.nodePort`, `LoadBalancer` requests an external
+      # load balancer from the cloud provider (on k3s ServiceLB it binds `service.port` on the nodes),
+      # and `ClusterIP` keeps it reachable only inside the cluster (for example, behind an Ingress).
       type: NodePort
-      port: 80           
-      targetPort: 8080    
-      nodePort: 32098
+      # -- Port exposed by the Service.
+      port: 80
+      # -- Container port the Service forwards traffic to. Keep `8080`: Dapr always uses that port to reach the service.
+      targetPort: 8080
+      # -- Node port used only when `service.type` is `NodePort`.
+      # Leave empty to let Kubernetes assign a free port and avoid collisions with other releases in the cluster.
+      nodePort: ""
 
+    # -- Dapr settings of the orchestration service.
     dapr:
+      # -- Dapr application ID. It must be unique in the namespace. Leave empty to use `<fullname>-orchestration-service`.
       appId: ""
+      # -- Name of an existing Dapr Configuration in the release namespace. Leave empty to use the one created by this chart.
       config: ""
 
+    # -- Additional environment variables of the container, in Kubernetes `env` format. They override chart variables with the same name.
     extraEnv: []
-    # - name: OTRA_VARIABLE
-    #   value: "mi-valor"
+    # - name: MY_VARIABLE
+    #   value: "my-value"
 
 
+# -- Redpanda, the default Kafka provider. It is deployed unless `redpanda.enabled` is `false`. Set `redpanda.enabled` to
+# `false` when `global.opentwinsv2.kafka.provider` is not `redpanda`, and leave it unset otherwise, because the Redpanda
+# chart schema rejects `enabled: true`. Any other value of the Redpanda chart can also be set here.
 redpanda:
+  # -- Name of the Redpanda resources. Do not change it: the OpenTwins services use this name to reach Redpanda.
   fullnameOverride: opentwinsv2-redpanda
+  # -- Redpanda configuration.
   config:
+    # -- Cluster-wide Redpanda properties.
     cluster:
+      # -- Create topics automatically on first use. If `false`, every topic must be created beforehand.
       auto_create_topics_enabled: true
+  # -- TLS settings of Redpanda.
   tls:
+    # -- Enable TLS. Keep `false`: the OpenTwins services connect without TLS.
     enabled: false
+  # -- External access to Redpanda.
   external:
-    enabled: true
-    type: NodePort
-  # Configuration for local deployments
-    addresses:
-    - localhost # Change this to your local IP address if you want to access Redpanda from other devices on the same network
-  console:
+    # -- Expose the Redpanda brokers outside the cluster.
+    # Disabled by default because OpenTwins services reach Redpanda internally.
+    # Enabling it creates a `NodePort` Service with the Redpanda chart's fixed node ports and requires
+    # `redpanda.external.addresses` to list the address advertised to external clients for each broker.
     enabled: false
+  # -- Redpanda Console, a web interface for Redpanda.
+  console:
+    # -- Deploy Redpanda Console. Disabled because Kafka UI is already included.
+    enabled: false
+  # -- Redpanda StatefulSet settings.
   statefulset:
+    # -- Number of Redpanda brokers. Each one needs its own resources and storage.
     replicas: 1
+    # -- Rules to spread the brokers across nodes.
     podAntiAffinity:
+      # -- Anti-affinity type. `soft` prefers different nodes but allows sharing one, `hard` requires a different node per broker,
+      # and `custom` uses the rules in `redpanda.statefulset.podAntiAffinity.custom`.
       type: soft
+  # -- Kernel tuning for Redpanda.
   tuning:
+    # -- Tune the node kernel for better performance. Enabling it creates a privileged container.
     tune_aio_events: false
+  # -- Resources of each Redpanda broker.
   resources:
+    # -- CPU resources.
     cpu:
+      # -- CPU cores, used as both request and limit. Use whole cores.
       cores: 1
+    # -- Memory resources.
     memory:
+      # -- Memory of the Redpanda container. At least 2.5Gi per core is recommended by Redpanda.
       container:
+        # -- Memory request.
         min: 2Gi
+        # -- Memory limit. The container is restarted if it exceeds it.
         max: 2Gi
 
+# -- Kafka UI, an optional web interface for inspecting Kafka. Any other value of the Kafka UI chart can also be set here.
 kafka-ui:
+  # -- Deploy Kafka UI. The platform works without it.
   enabled: true
+  # -- Kubernetes Service of Kafka UI.
   service:
+    # -- Kubernetes Service type for Kafka UI.
+    # `NodePort` exposes it on every node using a port assigned by Kubernetes (set `kafka-ui.service.nodePort` to fix one),
+    # `ClusterIP` keeps it internal (use `kubectl port-forward` to open it), and `LoadBalancer` requests an external load balancer.
     type: NodePort
+  # -- Kafka UI application configuration.
   yamlApplicationConfig:
+    # -- Kafka settings of Kafka UI.
     kafka:
+      # -- Kafka clusters shown in Kafka UI. Overriding this list replaces it completely.
       clusters:
+        # -- Name of the cluster shown in Kafka UI.
         - name: opentwins-kafka
-          bootstrapServers: >
-            opentwinsv2-redpanda:9093
+          # -- Brokers shown in Kafka UI. The default follows `global.opentwinsv2.kafka`.
+          bootstrapServers: '{{ include "opentwinsv2.kafkaBrokers" . }}'
+    # -- Authentication of Kafka UI.
     auth:
+      # -- Authentication type. `disabled` gives full access to anyone who can reach Kafka UI. `LOGIN_FORM`, `OAUTH2` and `LDAP`
+      # require a login and need additional settings described in the Kafka UI documentation.
       type: disabled
+    # -- Management settings of Kafka UI.
     management:
+      # -- Health check settings.
       health:
+        # -- LDAP health check.
         ldap:
+          # -- Include LDAP in the health check. Enable it only when LDAP authentication is used.
           enabled: false
 
+# -- Mosquitto, the MQTT broker that receives data from devices. It accepts connections without credentials.
+# Any other value of the bjw-s app-template chart can also be set here.
 mosquitto:
+  # -- Deploy Mosquitto. Disable it only if devices use another MQTT broker.
   enabled: true
+  # -- Global settings of the Mosquitto subchart.
   global:
+    # -- Name used in the Mosquitto resources (`<release>-mosquitto`).
     nameOverride: mosquitto
+  # -- Workloads of the Mosquitto subchart.
   controllers:
+    # -- Mosquitto workload.
     mosquitto:
+      # -- Containers of the workload.
       containers:
+        # -- Mosquitto container.
         main:
+          # -- Container image of Mosquitto.
           image:
+            # -- Image repository.
             repository: eclipse-mosquitto
-            tag: 2.1.2-alpine         
+            # -- Image tag. Changing it deploys another version of Mosquitto.
+            tag: 2.1.2-alpine
+  # -- Services of the Mosquitto subchart.
   service:
+    # -- Kubernetes Service of Mosquitto.
     mosquitto:
+      # -- Workload the Service points to. It must match a key of `mosquitto.controllers`.
       controller: mosquitto
+      # -- Kubernetes Service type for the MQTT broker, which receives data from external devices.
+      # `NodePort` exposes it on every node (the node port is assigned by Kubernetes unless
+      # `mosquitto.service.mosquitto.ports.mqtt.nodePort` is set), `LoadBalancer` requests an external
+      # load balancer (on k3s ServiceLB it binds port 1883 on the nodes), and `ClusterIP` keeps it internal.
       type: NodePort
+      # -- Ports of the Service.
       ports:
+        # -- MQTT port. Set `nodePort` here to fix the node port.
         mqtt:
+          # -- MQTT port exposed by the Service.
           port: 1883
-          nodePort: 31883
+  # -- Volumes of Mosquitto.
   persistence:
+    # -- Volume for the Mosquitto data.
     data:
+      # -- Mount the data volume. If `false`, stored messages are lost when the pod is removed.
       enabled: true
+      # -- Volume type. `persistentVolumeClaim` keeps the data between restarts and `emptyDir` does not.
       type: persistentVolumeClaim
+      # -- Access mode of the claim. `ReadWriteOnce` mounts it on one node, and `ReadWriteMany` on several if the storage supports it.
       accessMode: ReadWriteOnce
+      # -- Size of the claim.
       size: 1Gi
+      # -- Where the volume is mounted in the containers.
       globalMounts:
+        # -- Mount path. It must match `persistence_location` in the Mosquitto configuration.
         - path: /mosquitto/data
+    # -- Volume with the Mosquitto configuration file.
     config:
+      # -- Mount the configuration. If `false`, Mosquitto uses the default configuration of its image.
       enabled: true
+      # -- Volume type. Keep `configMap`: this chart stores the configuration in a ConfigMap.
       type: configMap
+      # -- Name of the ConfigMap. The default one is created by this chart; change it only to use your own ConfigMap.
       name: opentwinsv2-mosquitto-config
+      # -- Where the configuration is mounted in the containers.
       globalMounts:
+        # -- Mount path of the configuration file.
         - path: /mosquitto/config/mosquitto.conf
+          # -- Key of the ConfigMap that contains the configuration.
           subPath: mosquitto.conf
+          # -- Mount the file as read-only.
           readOnly: true
 
+# -- Dgraph, the graph database that stores the digital twins. Any other value of the Dgraph chart can also be set here.
 dgraph:
+  # -- Deploy Dgraph. The twins service requires it and has no setting for an external Dgraph.
   enabled: true
+  # -- Dgraph Zero, which coordinates the cluster.
   zero:
+    # -- Kubernetes Service of Dgraph Zero.
     service:
-      type: NodePort
-      nodePort: 32091
+      # -- Kubernetes Service type for Dgraph Zero. `ClusterIP` keeps it internal;
+      # `NodePort` or `LoadBalancer` expose it outside the cluster.
+      type: ClusterIP
+  # -- Dgraph Alpha, which stores the data and answers queries.
   alpha:
+    # -- Access control lists of Dgraph.
     acl:
+      # -- Require users to log in. Keep `false`: the twins service is not configured with Dgraph credentials.
       enabled: false
+    # -- Encryption of the stored data.
     encryption:
+      # -- Encrypt the stored data. Enabling it requires an encryption key in `dgraph.alpha.encryption.file`.
       enabled: false
+    # -- Configuration files of Dgraph Alpha.
     configFile:
+      # -- Dgraph Alpha configuration. `whitelist` lists the IP ranges allowed to run administrative operations.
+      # The default covers private networks; narrow it to the ranges of your cluster if possible.
       config.yaml: |
         security:
           whitelist: 10.0.0.0/8,172.0.0.0/8,192.168.0.0/16
+    # -- Kubernetes Service of Dgraph Alpha.
     service:
-      type: NodePort
-      nodePort: 32092
+      # -- Kubernetes Service type for Dgraph Alpha. `ClusterIP` keeps it internal;
+      # `NodePort` or `LoadBalancer` expose it outside the cluster.
+      type: ClusterIP
+    # -- Storage of Dgraph Alpha.
     persistentVolume:
+      # -- Store the data in a persistent volume. If `false`, the digital twins are lost when the pod is removed.
       enabled: true
+  # -- Ratel, an optional web interface for Dgraph.
   ratel:
+    # -- Deploy Ratel. The platform works without it.
     enabled: true
+    # -- Kubernetes Service of Ratel.
     service:
+      # -- Kubernetes Service type for the Ratel UI.
+      # `NodePort` exposes it on every node using a port assigned by Kubernetes,
+      # `ClusterIP` keeps it internal (use `kubectl port-forward` to open it), and `LoadBalancer` requests an external load balancer.
       type: NodePort
-      nodePort: 32093
-    
+
+# -- Redis, which stores the state of the things. Any other value of the Redis chart can also be set here.
 redis:
+  # -- Deploy Redis. The Dapr state store requires it and has no setting for an external Redis.
   enabled: true
+  # -- Authentication of Redis.
   auth:
+    # -- Require a password. Keep `false`: the Dapr state store connects without one.
     enabled: false
+  # -- Kubernetes Service of Redis.
   service:
-    type: NodePort
-    nodePort: "32094"
+    # -- Kubernetes Service type for Redis. `ClusterIP` keeps it internal;
+    # `NodePort` or `LoadBalancer` expose it outside the cluster.
+    type: ClusterIP
 
+# -- TimescaleDB, the PostgreSQL database of the platform. Any other value of the TimescaleDB chart can also be set here.
 timescaledb:
+  # -- Deploy TimescaleDB. Keep `true`: the initialization job requires it, even when `opentwinsv2.connectionString` is set.
   enabled: true
+  # -- Authentication of TimescaleDB.
   auth:
+    # -- Password of the `postgres` user. Change it in production. Do not leave it empty unless `opentwinsv2.connectionString` is
+    # set, because the services would get no password. Changing it after installation does not update an existing database.
     postgresPassword: "password"
-  secretKeys:
-    adminPasswordKey: "password"
+  # -- Kubernetes Service of TimescaleDB.
   service:
-    type: NodePort
+    # -- Kubernetes Service type for TimescaleDB. `ClusterIP` keeps it internal;
+    # `NodePort` or `LoadBalancer` expose it outside the cluster.
+    type: ClusterIP
 
+# -- Dapr, the runtime that connects the services. Any other value of the Dapr chart can also be set here.
 dapr:
+  # -- Deploy the Dapr control plane. Set to `false` if the cluster already has Dapr, because only one is allowed per cluster.
   enabled: true
 
+# -- Dapr Dashboard, an optional web interface for Dapr.
 dapr-dashboard:
+  # -- Deploy Dapr Dashboard. Its cluster-wide resources have fixed names, so only one release per cluster can deploy it.
   enabled: true
+  # -- Kubernetes Service type for the Dapr Dashboard.
+  # `NodePort` exposes it on every node using a port assigned by Kubernetes,
+  # `ClusterIP` keeps it internal (use `kubectl port-forward` to open it), and `LoadBalancer` requests an external load balancer.
   serviceType: NodePort
 
+# -- Grafana, which displays the data of the platform. Any other value of the Grafana chart can also be set here.
 grafana:
+  # -- Deploy Grafana.
   enabled: true
+  # -- Kubernetes permissions of Grafana.
+  rbac:
+    # -- Scope of the Grafana RBAC permissions.
+    # `true` creates a Role and RoleBinding in the release namespace, so releases with the same name can coexist
+    # in different namespaces. `false` creates a ClusterRole and ClusterRoleBinding named after the release only,
+    # which collide with those of another release with the same name, and lets Grafana sidecars (if enabled)
+    # read ConfigMaps and Secrets in every namespace.
+    namespaced: true

@@ -1,0 +1,18 @@
+{{- if and (eq .Values.global.opentwinsv2.kafka.provider "kafka") .Values.opentwinsv2.apacheKafka.persistence.enabled }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: opentwinsv2-kafka
+  labels:
+    {{- include "opentwinsv2.labels" . | nindent 4 }}
+    app.kubernetes.io/component: kafka
+spec:
+  accessModes:
+    - ReadWriteOnce
+  {{- with .Values.opentwinsv2.apacheKafka.persistence.storageClass }}
+  storageClassName: {{ . | quote }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ .Values.opentwinsv2.apacheKafka.persistence.size }}
+{{- end }}
