@@ -8,7 +8,7 @@ spec:
   pubsubname: {{ include "opentwinsv2.fullname" . }}-kafka-pubsub
   topic: update-things
   routes:
-    default: /internal/create
+    default: /things/internal/create
 scopes:
   - {{ .Values.opentwinsv2.things.dapr.appId | default (printf "%s-things-service" (include "opentwinsv2.fullname" .)) | quote }}
 ---
@@ -22,6 +22,6 @@ spec:
   pubsubname: {{ include "opentwinsv2.fullname" . }}-kafka-pubsub
   topic: delete-things
   routes:
-    default: /internal/delete
+    default: /things/internal/delete
 scopes:
   - {{ .Values.opentwinsv2.things.dapr.appId | default (printf "%s-things-service" (include "opentwinsv2.fullname" .)) | quote }}

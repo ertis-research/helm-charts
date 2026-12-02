@@ -1,4 +1,3 @@
-{{- include "opentwinsv2.validateKafka" . }}
 {{- if eq .Values.global.opentwinsv2.kafka.provider "kafka" }}
 {{- $kafka := .Values.opentwinsv2.apacheKafka }}
 apiVersion: apps/v1

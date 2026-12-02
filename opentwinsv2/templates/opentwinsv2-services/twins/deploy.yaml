@@ -32,9 +32,21 @@ spec:
             - name: ASPNETCORE_URLS
               value: "http://+:{{ .Values.opentwinsv2.twins.service.targetPort | default 8080 }}"
             - name: DGraph__URL_gRPC
+              {{- if .Values.opentwinsv2.externalDgraph.host }}
+              value: "{{ .Values.opentwinsv2.externalDgraph.host }}:{{ .Values.opentwinsv2.externalDgraph.grpcPort }}"
+              {{- else }}
               value: "{{ .Release.Name }}-dgraph-alpha.{{ .Release.Namespace }}.svc.cluster.local:{{ .Values.dgraph.alpha.service.grpcPort | default 9080 }}"
+              {{- end }}
             - name: DGraph__URL_HTTP
+              {{- if .Values.opentwinsv2.externalDgraph.host }}
+              value: "{{ .Values.opentwinsv2.externalDgraph.host }}:{{ .Values.opentwinsv2.externalDgraph.httpPort }}"
+              {{- else }}
               value: "{{ .Release.Name }}-dgraph-alpha.{{ .Release.Namespace }}.svc.cluster.local:{{ .Values.dgraph.alpha.service.httpPort | default 8080 }}"
+              {{- end }}
+            - name: Dapr__PubSub__Name
+              value: {{ include "opentwinsv2.fullname" . }}-kafka-pubsub
+            - name: Dapr__StateStore__Name
+              value: {{ include "opentwinsv2.fullname" . }}-redis-statestore
             {{- if .Values.opentwinsv2.twins.extraEnv }}
             {{- toYaml .Values.opentwinsv2.twins.extraEnv | nindent 12 }}
             {{- end }}

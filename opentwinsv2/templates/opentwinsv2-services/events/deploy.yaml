@@ -31,11 +31,9 @@ spec:
           env:
             - name: ASPNETCORE_URLS
               value: "http://+:{{ .Values.opentwinsv2.events.service.targetPort | default 8080 }}"
-            - name: PostgreSQL__connectionString
-              valueFrom:
-                secretKeyRef:
-                  name: {{ include "opentwinsv2.fullname" . }}-postgresql-connection-string
-                  key: postgresql-connection-string
+            {{- include "opentwinsv2.postgresqlEnv" . | nindent 12 }}
+            - name: Dapr__PubSub__Name
+              value: {{ include "opentwinsv2.fullname" . }}-kafka-pubsub
             {{- if .Values.opentwinsv2.events.extraEnv }}
             {{- toYaml .Values.opentwinsv2.events.extraEnv | nindent 12 }}
             {{- end }}

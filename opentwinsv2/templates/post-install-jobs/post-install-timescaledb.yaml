@@ -1,3 +1,4 @@
+{{- if include "opentwinsv2.initTimescaledb" . }}
 apiVersion: batch/v1
 kind: Job
 metadata:
@@ -37,8 +38,27 @@ spec:
               
               echo "The database initialization has completed."
           env:
+            {{- $external := .Values.opentwinsv2.externalTimescaledb }}
             - name: PGHOST
-              value: "{{ .Release.Name }}-timescaledb" 
+              value: {{ include "opentwinsv2.timescaledbHost" . | quote }}
+            {{- if $external.host }}
+            - name: PGPORT
+              value: {{ $external.port | quote }}
+            - name: PGUSER
+              value: {{ $external.username | quote }}
+            - name: PGDATABASE
+              value: {{ $external.database | quote }}
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef:
+                  {{- if $external.existingSecret }}
+                  name: {{ $external.existingSecret | quote }}
+                  key: {{ $external.existingSecretPasswordKey | quote }}
+                  {{- else }}
+                  name: {{ include "opentwinsv2.fullname" . }}-postgresql-connection-string
+                  key: postgresql-password
+                  {{- end }}
+            {{- else }}
             - name: PGPORT
               value: {{ .Values.timescaledb.service.port | quote }}
             - name: PGUSER
@@ -48,8 +68,9 @@ spec:
             - name: PGPASSWORD
               valueFrom:
                 secretKeyRef:
-                  name: {{ if .Values.timescaledb.auth.existingSecret }}{{ .Values.timescaledb.auth.existingSecret | quote }}{{ else }}"{{ .Release.Name }}-timescaledb"{{ end }}
+                  name: {{ .Values.timescaledb.auth.existingSecret | default (include "opentwinsv2.timescaledbHost" .) | quote }}
                   key: {{ .Values.timescaledb.auth.secretKeys.adminPasswordKey | quote }}
+            {{- end }}
           volumeMounts:
             - name: sql-scripts
               mountPath: /scripts
@@ -57,3 +78,4 @@ spec:
         - name: sql-scripts
           configMap:
             name: {{ include "opentwinsv2.fullname" . }}-timescaledb-init
+{{- end }}

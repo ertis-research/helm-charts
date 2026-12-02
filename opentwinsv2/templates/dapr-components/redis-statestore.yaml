@@ -1,3 +1,17 @@
+{{- $external := .Values.opentwinsv2.externalRedis }}
+{{- $secured := and $external.host (or $external.password $external.existingSecret) }}
+{{- if and $external.host $external.password (not $external.existingSecret) }}
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ include "opentwinsv2.fullname" . }}-external-redis
+  labels:
+    {{- include "opentwinsv2.labels" . | nindent 4 }}
+type: Opaque
+stringData:
+  redis-password: {{ $external.password | quote }}
+---
+{{- end }}
 apiVersion: dapr.io/v1alpha1
 kind: Component
 metadata:
@@ -9,6 +23,35 @@ spec:
   version: v1
   metadata:
     - name: redisHost
+      {{- if $external.host }}
+      value: "{{ $external.host }}:{{ $external.port }}"
+      {{- else }}
       value: "{{ .Release.Name }}-redis.{{ .Release.Namespace }}.svc.cluster.local:{{ .Values.redis.service.port }}"
-    - name: actorStateStore 
+      {{- end }}
+    {{- if and $external.host $external.username }}
+    - name: redisUsername
+      value: {{ $external.username | quote }}
+    {{- end }}
+    {{- if $secured }}
+    - name: redisPassword
+      secretKeyRef:
+        {{- if $external.existingSecret }}
+        name: {{ $external.existingSecret | quote }}
+        key: {{ $external.existingSecretPasswordKey | quote }}
+        {{- else }}
+        name: {{ include "opentwinsv2.fullname" . }}-external-redis
+        key: redis-password
+        {{- end }}
+    {{- end }}
+    {{- if and $external.host $external.tls }}
+    - name: enableTLS
       value: "true"
+    {{- end }}
+    - name: actorStateStore
+      value: "true"
+    - name: keyPrefix
+      value: "name"
+{{- if $secured }}
+auth:
+  secretStore: kubernetes
+{{- end }}

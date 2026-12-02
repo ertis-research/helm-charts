@@ -11,7 +11,7 @@ helm repo update
 ## Main Helm chart list
 | Name                  | Chart name              | Chart version | Application version |
 |-----------------------|-------------------------|---------------|---------------------|
-| OpenTwins v2          | `opentwinsv2`           | 0.0.4         | 0.0.1               |
+| OpenTwins v2          | `opentwinsv2`           | 0.0.5         | 0.0.1               |
 | kMLOps                | `kmlops`                | 0.0.1         | 0.0.1               |
 | Bentloy               | `bentloy`               | 0.0.1         | 0.0.1               |
 | OpenTwins             | `OpenTwins`             | 0.6.6         | 0.5.0               |

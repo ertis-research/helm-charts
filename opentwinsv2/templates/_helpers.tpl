@@ -102,6 +102,112 @@ Fail with a clear message when the Kafka settings are inconsistent.
 {{- end }}
 
 {{/*
+Host of the database used by the OpenTwins services: external if configured, bundled otherwise.
+*/}}
+{{- define "opentwinsv2.timescaledbHost" -}}
+{{- if .Values.opentwinsv2.externalTimescaledb.host }}
+{{- .Values.opentwinsv2.externalTimescaledb.host }}
+{{- else if .Values.timescaledb.fullnameOverride }}
+{{- .Values.timescaledb.fullnameOverride }}
+{{- else if .Values.timescaledb.nameOverride }}
+{{- printf "%s-%s" .Release.Name .Values.timescaledb.nameOverride }}
+{{- else }}
+{{- printf "%s-timescaledb" .Release.Name }}
+{{- end }}
+{{- end }}
+
+{{/*
+Connection string prefix without the password.
+*/}}
+{{- define "opentwinsv2.timescaledbConnectionPrefix" -}}
+{{- $external := .Values.opentwinsv2.externalTimescaledb }}
+{{- if $external.host }}
+{{- printf "Host=%s;Port=%v;Database=%s;Username=%s;" $external.host $external.port $external.database $external.username }}
+{{- else }}
+{{- printf "Host=%s;Port=%v;Database=postgres;Username=postgres;" (include "opentwinsv2.timescaledbHost" .) (.Values.timescaledb.service.port | default 5432) }}
+{{- end }}
+{{- end }}
+
+{{/*
+Name of the user-provided Secret with the database password. Empty when there is none.
+*/}}
+{{- define "opentwinsv2.timescaledbExistingSecret" -}}
+{{- if not .Values.opentwinsv2.connectionString }}
+{{- if .Values.opentwinsv2.externalTimescaledb.host }}
+{{- .Values.opentwinsv2.externalTimescaledb.existingSecret }}
+{{- else }}
+{{- (.Values.timescaledb.auth).existingSecret | default "" }}
+{{- end }}
+{{- end }}
+{{- end }}
+
+{{/*
+Key of the user-provided Secret with the database password.
+*/}}
+{{- define "opentwinsv2.timescaledbExistingSecretKey" -}}
+{{- if .Values.opentwinsv2.externalTimescaledb.host }}
+{{- .Values.opentwinsv2.externalTimescaledb.existingSecretPasswordKey }}
+{{- else }}
+{{- .Values.timescaledb.auth.secretKeys.adminPasswordKey }}
+{{- end }}
+{{- end }}
+
+{{/*
+Environment variables with the PostgreSQL connection string.
+*/}}
+{{- define "opentwinsv2.postgresqlEnv" -}}
+{{- $existingSecret := include "opentwinsv2.timescaledbExistingSecret" . }}
+{{- if $existingSecret -}}
+# Kubernetes replaces $(POSTGRESQL_PASSWORD) with the value of the previous variable.
+- name: POSTGRESQL_PASSWORD
+  valueFrom:
+    secretKeyRef:
+      name: {{ $existingSecret | quote }}
+      key: {{ include "opentwinsv2.timescaledbExistingSecretKey" . | quote }}
+- name: PostgreSQL__connectionString
+  value: {{ printf "%sPassword=$(POSTGRESQL_PASSWORD);" (include "opentwinsv2.timescaledbConnectionPrefix" .) | quote }}
+{{- else -}}
+- name: PostgreSQL__connectionString
+  valueFrom:
+    secretKeyRef:
+      name: {{ include "opentwinsv2.fullname" . }}-postgresql-connection-string
+      key: postgresql-connection-string
+{{- end }}
+{{- end }}
+
+{{/*
+Whether the database initialization job must run. Empty means no.
+*/}}
+{{- define "opentwinsv2.initTimescaledb" -}}
+{{- $external := .Values.opentwinsv2.externalTimescaledb }}
+{{- if or .Values.timescaledb.enabled (and $external.host $external.initSchema) }}true{{ end }}
+{{- end }}
+
+{{/*
+Fail with a clear message when the settings of an external service are inconsistent.
+*/}}
+{{- define "opentwinsv2.validateExternalServices" -}}
+{{- $ot := .Values.opentwinsv2 }}
+{{- range $name, $external := dict "redis" $ot.externalRedis "dgraph" $ot.externalDgraph "timescaledb" $ot.externalTimescaledb }}
+{{- $enabled := (index $.Values $name).enabled }}
+{{- $key := printf "opentwinsv2.external%s.host" (title $name) }}
+{{- if and $enabled $external.host }}
+{{- fail (printf "Set %s.enabled=false when %s is set" $name $key) }}
+{{- end }}
+{{- if not (or $enabled $external.host (and (eq $name "timescaledb") $ot.connectionString)) }}
+{{- fail (printf "Set %s when %s.enabled is false%s" $key $name (ternary " (or opentwinsv2.connectionString)" "" (eq $name "timescaledb"))) }}
+{{- end }}
+{{- end }}
+{{- if and $ot.connectionString $ot.externalTimescaledb.host }}
+{{- fail "Set either opentwinsv2.connectionString or opentwinsv2.externalTimescaledb.host, not both" }}
+{{- end }}
+{{- $db := $ot.externalTimescaledb }}
+{{- if and $db.host (not $db.password) (not $db.existingSecret) }}
+{{- fail "Set opentwinsv2.externalTimescaledb.password or opentwinsv2.externalTimescaledb.existingSecret" }}
+{{- end }}
+{{- end }}
+
+{{/*
 Create the name of the service account to use
 */}}
 {{- define "opentwinsv2.serviceAccountName" -}}

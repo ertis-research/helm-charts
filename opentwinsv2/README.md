@@ -45,7 +45,7 @@ helm repo add ertis https://ertis-research.github.io/helm-charts/
 helm repo update
 
 # 2. Install the chart
-helm upgrade --install opentwinsv2-dev ertis/opentwinsv2 -n opentwinsv2 --wait
+helm upgrade --install opentwinsv2-dev ertis/opentwinsv2 -n opentwinsv2
 ```
 
 #### Clusters with Dapr already installed
@@ -53,7 +53,7 @@ helm upgrade --install opentwinsv2-dev ertis/opentwinsv2 -n opentwinsv2 --wait
 Dapr is a cluster-wide control plane and must be installed only once per cluster. If your cluster already runs Dapr (for example, a `dapr` release in the `dapr-system` namespace), disable the bundled Dapr and Dapr Dashboard so that OpenTwinsv2 uses the existing installation:
 
 ```bash
-helm upgrade --install opentwinsv2-dev ertis/opentwinsv2 -n opentwinsv2 --wait \
+helm upgrade --install opentwinsv2-dev ertis/opentwinsv2 -n opentwinsv2 \
   --set dapr.enabled=false \
   --set dapr-dashboard.enabled=false
 ```
@@ -77,7 +77,7 @@ The orchestration service creates its connections (Benthos pods with their Confi
 
 ```bash
 kubectl create namespace my-connections
-helm upgrade --install opentwinsv2-dev ertis/opentwinsv2 -n opentwinsv2 --wait   --set opentwinsv2.orchestration.connectionNamespace=my-connections
+helm upgrade --install opentwinsv2-dev ertis/opentwinsv2 -n opentwinsv2 --set opentwinsv2.orchestration.connectionNamespace=my-connections
 ```
 
 #### Choosing the Kafka broker
@@ -104,6 +104,38 @@ redpanda:
 
 > [!IMPORTANT]
 > Changing the provider does not migrate the stored data. Connections created before the change must be recreated.
+
+#### Using external databases
+
+TimescaleDB, Redis and Dgraph are deployed by default. Each one can be replaced independently by an external service by disabling the bundled one and setting its host:
+
+```yaml
+opentwinsv2:
+  externalTimescaledb:
+    host: <host>
+    existingSecret: <secret with the password>
+  externalRedis:
+    host: <host>
+  externalDgraph:
+    host: <host>
+timescaledb:
+  enabled: false
+redis:
+  enabled: false
+dgraph:
+  enabled: false
+```
+
+| Service | Requirements | Authentication |
+|---|---|---|
+| TimescaleDB | Existing database with the `timescaledb` extension enabled | User and password |
+| Redis | None | Optional user, password and TLS |
+| Dgraph | Reachable without TLS | Not supported |
+
+The chart creates the tables in the external TimescaleDB unless `opentwinsv2.externalTimescaledb.initSchema` is `false`. Passwords can be read from an existing Secret in the release namespace (`existingSecret`). See [values.yaml](values.yaml) for all the settings.
+
+> [!IMPORTANT]
+> Switching to an external service does not migrate the stored data. Do not share the same database, Redis or Dgraph between releases, because their data would be mixed.
 
 ### Accessing the platform
 
@@ -159,7 +191,7 @@ helm upgrade --install opentwinsv2-dev ertis/opentwinsv2 -n opentwinsv2 -f value
  
 ## 📦 Dependencies
 
-This chart is a composite of several open-source subcharts. Components marked as **Essential** are required for the core platform to function properly, the rest are optional add-ons.
+This chart is a composite of several open-source subcharts. Components marked as **Essential** are required for the core platform to function properly, the rest are optional add-ons. Dgraph, Redis and TimescaleDB can be replaced by external services (see [Using external databases](#using-external-databases)).
  
 | Component | Chart | Version | Repository | Status |
 |---|---|---|---|---|

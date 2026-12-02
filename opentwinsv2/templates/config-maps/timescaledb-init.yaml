@@ -1,3 +1,4 @@
+{{- if include "opentwinsv2.initTimescaledb" . }}
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -15,3 +16,4 @@ data:
 {{ .Files.Get "scripts/events-table.sql" | indent 4 }}
   things-table.sql: |-
 {{ .Files.Get "scripts/things-table.sql" | indent 4 }}
+{{- end }}

@@ -77,9 +77,60 @@ opentwinsv2:
 
   # -- PostgreSQL connection string used by the OpenTwins services, in the form
   # `Host=...;Port=...;Database=...;Username=...;Password=...;`. Leave empty to build it from the bundled TimescaleDB.
-  # Setting it does not change the database that the initialization job prepares, which is always the bundled one.
-  # It contains a password, so do not commit it.
+  # or `externalTimescaledb`. Use `externalTimescaledb` for an external database whenever possible: with this setting,
+  # the initialization job does not prepare the external database and its tables must be created beforehand.
+  # It cannot be combined with `externalTimescaledb.host`, and it contains a password, so do not commit it.
   connectionString: ""
+
+  # -- External TimescaleDB, used instead of the bundled one. Requires `timescaledb.enabled: false`.
+  # Do not share the same database between releases, because their data would be mixed.
+  externalTimescaledb:
+    # -- Host of the external database. Leave empty to use the bundled TimescaleDB.
+    host: ""
+    # -- Port of the external database.
+    port: 5432
+    # -- Existing database. It must have the `timescaledb` extension enabled.
+    database: postgres
+    # -- Database user. It must be able to create tables and the `uuid-ossp` extension if `initSchema` is `true`.
+    username: postgres
+    # -- Password of the user, stored in a Secret created by this chart. Ignored if `existingSecret` is set.
+    # It must not contain `;`. Do not commit it.
+    password: ""
+    # -- Existing Secret in the release namespace with the password. It is recommended over `password`.
+    existingSecret: ""
+    # -- Key of `existingSecret` that contains the password, which must not contain `;`.
+    existingSecretPasswordKey: password
+    # -- Create the OpenTwins tables after each installation and upgrade. If `false`, they must be created beforehand.
+    initSchema: true
+
+  # -- External Redis, used instead of the bundled one as the Dapr state store. Requires `redis.enabled: false`.
+  # Do not share it between releases with the same name, because their data would be mixed.
+  externalRedis:
+    # -- Host of the external Redis. Leave empty to use the bundled Redis.
+    host: ""
+    # -- Port of the external Redis.
+    port: 6379
+    # -- Redis user. Leave empty to use the default one.
+    username: ""
+    # -- Password, stored in a Secret created by this chart. Leave empty if Redis has no password.
+    # Ignored if `existingSecret` is set. Do not commit it.
+    password: ""
+    # -- Existing Secret in the release namespace with the password. It is recommended over `password`.
+    existingSecret: ""
+    # -- Key of `existingSecret` that contains the password.
+    existingSecretPasswordKey: redis-password
+    # -- Connect with TLS. Set to `true` only if the external Redis uses it.
+    tls: false
+
+  # -- External Dgraph, used instead of the bundled one. Requires `dgraph.enabled: false`.
+  # It must be reachable without TLS or authentication. Do not share it between releases, because their data would be mixed.
+  externalDgraph:
+    # -- Host of the external Dgraph Alpha, without `http://` or port. Leave empty to use the bundled Dgraph.
+    host: ""
+    # -- gRPC port of Dgraph Alpha.
+    grpcPort: 9080
+    # -- HTTP port of Dgraph Alpha.
+    httpPort: 8080
 
   # -- Events service, which routes events between things.
   events:
@@ -433,7 +484,7 @@ mosquitto:
 
 # -- Dgraph, the graph database that stores the digital twins. Any other value of the Dgraph chart can also be set here.
 dgraph:
-  # -- Deploy Dgraph. The twins service requires it and has no setting for an external Dgraph.
+  # -- Deploy Dgraph. If `false`, set `opentwinsv2.externalDgraph.host`. Ratel is not deployed either.
   enabled: true
   # -- Dgraph Zero, which coordinates the cluster.
   zero:
@@ -481,11 +532,11 @@ dgraph:
 
 # -- Redis, which stores the state of the things. Any other value of the Redis chart can also be set here.
 redis:
-  # -- Deploy Redis. The Dapr state store requires it and has no setting for an external Redis.
+  # -- Deploy Redis. If `false`, set `opentwinsv2.externalRedis.host`.
   enabled: true
   # -- Authentication of Redis.
   auth:
-    # -- Require a password. Keep `false`: the Dapr state store connects without one.
+    # -- Require a password in the bundled Redis. Keep `false`: the Dapr state store connects to it without one.
     enabled: false
   # -- Kubernetes Service of Redis.
   service:
@@ -495,7 +546,7 @@ redis:
 
 # -- TimescaleDB, the PostgreSQL database of the platform. Any other value of the TimescaleDB chart can also be set here.
 timescaledb:
-  # -- Deploy TimescaleDB. Keep `true`: the initialization job requires it, even when `opentwinsv2.connectionString` is set.
+  # -- Deploy TimescaleDB. If `false`, set `opentwinsv2.externalTimescaledb.host` or `opentwinsv2.connectionString`.
   enabled: true
   # -- Authentication of TimescaleDB.
   auth:

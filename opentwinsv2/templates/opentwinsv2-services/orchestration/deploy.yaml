@@ -32,11 +32,7 @@ spec:
           env:
             - name: ASPNETCORE_URLS
               value: "http://+:{{ .Values.opentwinsv2.orchestration.service.targetPort | default 8080 }}"
-            - name: PostgreSQL__connectionString
-              valueFrom:
-                secretKeyRef:
-                  name: {{ include "opentwinsv2.fullname" . }}-postgresql-connection-string
-                  key: postgresql-connection-string
+            {{- include "opentwinsv2.postgresqlEnv" . | nindent 12 }}
             - name: Dapr__Twins
               value: {{ .Values.opentwinsv2.twins.dapr.appId | default (printf "%s-twins-service" (include "opentwinsv2.fullname" .)) | quote }}
             - name: Dapr__Things
