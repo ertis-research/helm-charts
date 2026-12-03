@@ -1,0 +1,90 @@
+{{- include "opentwinsv2.validateMachineLearning" . }}
+{{- if include "opentwinsv2.inferencePipelinesEnabled" . }}
+{{- $pipelines := .Values.opentwinsv2.inferencePipelines }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "opentwinsv2.fullname" . }}-inference-pipelines
+  labels:
+    {{- include "opentwinsv2.labels" . | nindent 4 }}
+    app.kubernetes.io/component: inference-pipelines
+spec:
+  replicas: {{ $pipelines.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "opentwinsv2.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: inference-pipelines
+  template:
+    metadata:
+      labels:
+        {{- include "opentwinsv2.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: inference-pipelines
+    spec:
+      serviceAccountName: {{ include "opentwinsv2.fullname" . }}-inference-pipelines
+      {{- with $pipelines.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $pipelines.podSecurityContext }}
+      securityContext:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: inference-pipelines
+          image: "{{ $pipelines.image.repository }}:{{ $pipelines.image.tag }}"
+          imagePullPolicy: {{ $pipelines.image.pullPolicy }}
+          {{- with $pipelines.securityContext }}
+          securityContext:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          ports:
+            - name: http
+              containerPort: 8000
+          env:
+            - name: KUBERNETES_NAMESPACE
+              value: {{ .Release.Namespace | quote }}
+            - name: KAFKA_BROKERS
+              value: {{ include "opentwinsv2.kafkaBrokers" . | quote }}
+            - name: THINGS_SERVICE_URL
+              value: "http://{{ include "opentwinsv2.fullname" . }}-things:{{ .Values.opentwinsv2.things.service.port }}"
+            - name: BENTLOY_SERVICE_URL
+              value: "http://{{ include "bentloy.gatewayName" .Subcharts.bentloy }}:{{ .Values.bentloy.service.port }}"
+            - name: WORKER_IMAGE
+              value: "{{ $pipelines.worker.image.repository }}:{{ $pipelines.worker.image.tag }}"
+            - name: DB_BACKEND
+              value: postgres
+            - name: POSTGRES_HOST
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Release.Name }}-ml-postgresql
+                  key: host
+            - name: POSTGRES_PORT
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Release.Name }}-ml-postgresql
+                  key: port
+            - name: POSTGRES_DB
+              value: {{ $pipelines.postgresql.database | quote }}
+            - name: POSTGRES_USER
+              value: {{ $pipelines.postgresql.user | quote }}
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Release.Name }}-ml-postgresql
+                  key: password
+            {{- with $pipelines.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          {{- with $pipelines.livenessProbe }}
+          livenessProbe:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with $pipelines.readinessProbe }}
+          readinessProbe:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with $pipelines.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+{{- end }}

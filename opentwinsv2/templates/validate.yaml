@@ -1,2 +1,3 @@
 {{- include "opentwinsv2.validateKafka" . }}
 {{- include "opentwinsv2.validateExternalServices" . }}
+{{- include "opentwinsv2.validateMachineLearning" . }}

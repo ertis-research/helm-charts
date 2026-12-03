@@ -137,6 +137,136 @@ The chart creates the tables in the external TimescaleDB unless `opentwinsv2.ext
 > [!IMPORTANT]
 > Switching to an external service does not migrate the stored data. Do not share the same database, Redis or Dgraph between releases, because their data would be mixed.
 
+#### Machine learning components
+
+The machine learning components are not installed by default. Set `tags.machineLearning` to `true` to install them:
+
+| Component | Purpose | Uses |
+|---|---|---|
+| MLflow | Tracks experiments and stores models | MinIO |
+| MinIO | Object storage | - |
+| kMLOps | Trains models | MinIO, MLflow and PostgreSQL |
+| Bentloy | Serves the models registered in MLflow | MLflow, which gives it the model files |
+| [Inference pipelines](https://github.com/ertis-research/opentwinsv2-inference-pipelines) | Runs models on a schedule with data from things | Bentloy, Things service, Kafka and PostgreSQL |
+
+They all share the same MLflow and MinIO, and run in the release namespace. Bentloy requires a container registry where it can push the model images:
+
+```yaml
+tags:
+  machineLearning: true
+bentloy:
+  registry:
+    server: <registry-host>
+    existingSecret: <secret of type kubernetes.io/dockerconfigjson>
+```
+
+> [!NOTE]
+> - The chart does not install a registry. Use an existing one that is reachable both from the pods, which push the model images, and from the cluster nodes, which pull them.
+> - It does not need to be the registry that hosts the Bentloy images. Those are public by default, so `bentloy.registry` only needs the credentials of the registry for the models, with push permission.
+> - Credentials are always required: `existingSecret`, or `username` and `password`. If you replace the Bentloy images with private ones, use an `existingSecret` with the credentials of both registries.
+> - Without a registry, set `bentloy.enabled: false`. Models can still be trained and stored, but not served with Bentloy. The inference pipelines are not deployed either.
+
+To skip a single component, set `<component>.enabled` to `false`, for example `bentloy.enabled: false`.
+
+kMLOps and the inference pipelines store their data in the same PostgreSQL server as OpenTwins (TimescaleDB, bundled or external). The chart creates a separate database and user for each one. With an external server, the configured user must be able to create databases and users; otherwise, create them beforehand and set `opentwinsv2.machineLearningDatabase.create: false` and `opentwinsv2.machineLearningDatabase.password`.
+
+MLflow and MinIO can be replaced independently by external services, by disabling the bundled one and setting its address once:
+
+```yaml
+tags:
+  machineLearning: true
+mlflow:
+  enabled: false
+minio:
+  enabled: false
+global:
+  opentwinsv2:
+    machineLearning:
+      externalMlflow:
+        trackingUri: http://<host>:<port>
+      externalMinio:
+        endpoint: <host>:<port>
+        secure: false # true for HTTPS
+        existingSecret: <secret with the keys root-user and root-password>
+```
+
+| Service | Requirements | Authentication |
+|---|---|---|
+| MLflow | Artifact uploads enabled (`--serve-artifacts`). It keeps its own artifact storage | Not supported |
+| MinIO | Account allowed to create buckets | `existingSecret`, or `accessKey` and `secretKey` |
+
+The components are reachable only from inside the cluster by default. To expose them with fixed node ports:
+
+```yaml
+mlflow:
+  service:
+    type: NodePort
+    nodePort: 30500
+  extraAllowedHosts:
+    - "<node>:30500" # MLflow rejects other hosts with HTTP 403
+minio:
+  service:
+    type: NodePort
+    nodePorts: # Quotes are required
+      api: "30900"
+      console: "30909"
+kmlops:
+  service:
+    type: NodePort
+    nodePort: 30800
+bentloy:
+  service:
+    type: NodePort
+    nodePort: 30801
+```
+
+The node ports must be free in the cluster. Leave them empty to let Kubernetes assign them. The internal ports (`service.port`) of MLflow and MinIO must not be changed.
+
+> [!IMPORTANT]
+> - MLflow has no authentication, so do not expose it publicly.
+> - Switching to an external service does not migrate the stored data.
+> - The inference pipelines API has no authentication either. Pipelines (CronJobs) created with it are not removed by `helm uninstall` and must be deleted manually.
+> - Addresses and the worker image are copied to each pipeline when it is created. Save existing pipelines again to apply changes.
+> - Models deployed by Bentloy are not removed by `helm uninstall` and must be deleted manually.
+> - The release name must not contain `mlflow` or `minio` when the bundled MLflow or MinIO is deployed.
+
+| Key | Type | Default | Description |
+|---|---|---|---|
+| `tags.machineLearning` | bool | `false` | Deploy MLflow, MinIO, kMLOps, Bentloy and the inference pipelines. |
+| `global.opentwinsv2.machineLearning.externalMlflow.trackingUri` | string | `""` | Tracking URI of an external MLflow. Requires `mlflow.enabled: false`. |
+| `global.opentwinsv2.machineLearning.externalMinio.endpoint` | string | `""` | Endpoint (`host:port`) of an external MinIO. Requires `minio.enabled: false`. |
+| `global.opentwinsv2.machineLearning.externalMinio.secure` | bool | `false` | Use HTTPS (`true`) or plain HTTP (`false`). |
+| `global.opentwinsv2.machineLearning.externalMinio.accessKey` | string | `""` | Access key. Ignored if `existingSecret` is set. |
+| `global.opentwinsv2.machineLearning.externalMinio.secretKey` | string | `""` | Secret key. Ignored if `existingSecret` is set. |
+| `global.opentwinsv2.machineLearning.externalMinio.existingSecret` | string | `""` | Existing Secret with the keys `root-user` and `root-password`. |
+| `opentwinsv2.machineLearningDatabase.create` | bool | `true` | Create the databases and users of kMLOps and the inference pipelines. |
+| `opentwinsv2.machineLearningDatabase.password` | string | `""` | Password of both users. Empty generates a random one. |
+| `kmlops.database.backend` | string | `"postgres"` | Training store: `postgres` (OpenTwins server) or `sqlite` (file on a volume). |
+| `kmlops.externalPostgresql.database` | string | `"kmlops"` | Database of kMLOps. |
+| `kmlops.externalPostgresql.user` | string | `"kmlops"` | Database user of kMLOps. |
+| `opentwinsv2.inferencePipelines.enabled` | bool | unset | Deploy the inference pipelines. If unset, they are deployed together with Bentloy. |
+| `opentwinsv2.inferencePipelines.image.*` | object | see [values.yaml](values.yaml) | Image of the API. |
+| `opentwinsv2.inferencePipelines.worker.image.*` | object | see [values.yaml](values.yaml) | Image of the worker, which must be public or pullable by the default ServiceAccount. |
+| `opentwinsv2.inferencePipelines.postgresql.database` | string | `"inference_pipelines"` | Database of the pipelines. |
+| `opentwinsv2.inferencePipelines.postgresql.user` | string | `"inference_pipelines"` | Database user of the pipelines. |
+| `opentwinsv2.inferencePipelines.service.type` | string | `"ClusterIP"` | Service type: `ClusterIP`, `NodePort` or `LoadBalancer`. |
+| `opentwinsv2.inferencePipelines.service.nodePort` | int | `""` | Node port. Empty lets Kubernetes assign one. |
+| `bentloy.registry.server` | string | `""` | Registry host, without scheme. Required when Bentloy is deployed. |
+| `bentloy.registry.namespace` | string | `""` | Path prefix inside the registry. |
+| `bentloy.registry.username` | string | `""` | Registry user. Ignored if `existingSecret` is set. |
+| `bentloy.registry.password` | string | `""` | Registry password or token. Ignored if `existingSecret` is set. |
+| `bentloy.registry.existingSecret` | string | `""` | Existing registry Secret of type `kubernetes.io/dockerconfigjson`. |
+| `mlflow.service.type` | string | `"ClusterIP"` | Service type: `ClusterIP` (internal), `NodePort` (every node) or `LoadBalancer` (external load balancer). |
+| `mlflow.service.nodePort` | int | `""` | Node port. Empty lets Kubernetes assign one. |
+| `mlflow.extraAllowedHosts` | list | `[]` | Additional `Host` headers accepted by MLflow. |
+| `minio.service.type` | string | `"ClusterIP"` | Service type: `ClusterIP` (internal), `NodePort` (every node) or `LoadBalancer` (external load balancer). |
+| `minio.service.nodePorts.api` | string | `""` | Node port of the API, between quotes. |
+| `minio.service.nodePorts.console` | string | `""` | Node port of the web console, between quotes. |
+| `kmlops.service.type` | string | `"ClusterIP"` | Service type: `ClusterIP` (internal), `NodePort` (every node) or `LoadBalancer` (external load balancer). |
+| `kmlops.service.nodePort` | int | `""` | Node port. Empty lets Kubernetes assign one. |
+| `bentloy.service.type` | string | `"ClusterIP"` | Service type: `ClusterIP` (internal), `NodePort` (every node) or `LoadBalancer` (external load balancer). |
+| `bentloy.service.nodePort` | int | `""` | Node port. Empty lets Kubernetes assign one. |
+
 ### Accessing the platform
 
 By default, the following services are exposed outside the cluster as `NodePort` services:
@@ -195,17 +325,21 @@ This chart is a composite of several open-source subcharts. Components marked as
  
 | Component | Chart | Version | Repository | Status |
 |---|---|---|---|---|
-| Grafana | `grafana` | ~13.2.2 | [Link](https://artifacthub.io/packages/helm/grafana-community/grafana/13.2.2) | Essential |
+| Grafana | `grafana` | 13.2.4 | [Link](https://artifacthub.io/packages/helm/grafana-community/grafana/13.2.4) | Essential |
 | Mosquitto (MQTT broker) | `app-template` (alias `mosquitto`) | ~5.1.0 | [Link](https://github.com/bjw-s-labs/helm-charts/tree/main/charts/other/app-template) | Essential |
-| Redpanda | `redpanda` | ~26.2.3 | [Link](https://artifacthub.io/packages/helm/redpanda-data/redpanda/26.2.3) | Default Kafka provider |
+| Redpanda | `redpanda` | 26.2.3 | [Link](https://artifacthub.io/packages/helm/redpanda-data/redpanda/26.2.3) | Default Kafka provider |
 | Dgraph | `dgraph` | ~24.1.4 | [Link](https://artifacthub.io/packages/helm/dgraph/dgraph/24.1.4) | Essential |
 | Redis | `redis` | ~0.34.32 | [Link](https://artifacthub.io/packages/helm/cloudpirates-redis/redis/0.34.32) | Essential |
-| TimescaleDB | `timescaledb` | ~0.13.10 | [Link](https://artifacthub.io/packages/helm/cloudpirates-timescaledb/timescaledb/0.13.10) | Essential |
-| Dapr | `dapr` | ~1.18.4 | [Link](https://artifacthub.io/packages/helm/dapr/dapr/1.18.4) | Essential |
-| Kafka UI | `kafka-ui` | ~1.6.5 | [Link](https://artifacthub.io/packages/helm/kafka-ui/kafka-ui/1.6.5) | Optional |
+| TimescaleDB | `timescaledb` | 0.13.10 | [Link](https://artifacthub.io/packages/helm/cloudpirates-timescaledb/timescaledb/0.13.10) | Essential |
+| Dapr | `dapr` | 1.18.4 | [Link](https://artifacthub.io/packages/helm/dapr/dapr/1.18.4) | Essential |
+| Kafka UI | `kafka-ui` | 1.6.5 | [Link](https://artifacthub.io/packages/helm/kafka-ui/kafka-ui/1.6.5) | Optional |
 | Dapr Dashboard | `dapr-dashboard` | ~0.15.0 | [Link](https://artifacthub.io/packages/helm/dapr/dapr-dashboard/0.15.0) | Optional |
+| MLflow | `mlflow` | 0.0.1 | [Link](https://github.com/ertis-research/helm-charts/tree/main/mlflow) | Optional (machine learning) |
+| MinIO | `minio` | ~0.14.0 | [Link](https://artifacthub.io/packages/helm/cloudpirates-minio/minio) | Optional (machine learning) |
+| kMLOps | `kmlops` | 0.0.3 | [Link](https://github.com/ertis-research/helm-charts/tree/main/kmlops) | Optional (machine learning) |
+| Bentloy | `bentloy` | 0.0.2 | [Link](https://github.com/ertis-research/helm-charts/tree/main/bentloy) | Optional (machine learning) |
  
-**Optional components:** `kafka-ui` and `dapr-dashboard` are observability UIs and are **not required** for the platform to run. Disable them via `kafka-ui.enabled: false` and `dapr-dashboard.enabled: false` if you don't need them.
+**Optional components:** `kafka-ui` and `dapr-dashboard` are observability UIs and are **not required** for the platform to run. Disable them via `kafka-ui.enabled: false` and `dapr-dashboard.enabled: false` if you don't need them. The machine learning components are installed only with `tags.machineLearning: true` (see [Machine learning components](#machine-learning-components)).
  
 For the full list of configurable values, defaults, and advanced options for any dependency, consult that dependency's own repository/documentation linked above. This README does not duplicate that information, as it can change independently of this chart.
  

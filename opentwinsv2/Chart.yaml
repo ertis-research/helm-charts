@@ -6,12 +6,12 @@ type: application
 # This is the chart version. This version number should be incremented each time you make changes
 # to the chart and its templates, including the app version.
 # Versions are expected to follow Semantic Versioning (https://semver.org/)
-version: 0.0.5
+version: 0.0.6
 appVersion: "0.0.1"
 
 dependencies:
   - name: grafana
-    version: ~13.2.2
+    version: 13.2.4
     repository: "https://grafana-community.github.io/helm-charts"
     condition: grafana.enabled
     tags:
@@ -26,7 +26,7 @@ dependencies:
       - mosquitto
       - essencial
   - name: redpanda
-    version: ~26.2.3
+    version: 26.2.3
     repository: "https://charts.redpanda.com"
     condition: redpanda.enabled
     alias: redpanda
@@ -48,21 +48,21 @@ dependencies:
       - redis
       - essencial
   - name: timescaledb
-    version: ~0.13.10
+    version: 0.13.10
     repository: "oci://registry-1.docker.io/cloudpirates"
     condition: timescaledb.enabled
     tags:
       - timescaledb
       - essencial
   - name: dapr
-    version: ~1.18.4
+    version: 1.18.4
     repository: "https://dapr.github.io/helm-charts/"
     condition: dapr.enabled
     tags:
       - dapr
       - essencial
   - name: kafka-ui
-    version: ~1.6.5
+    version: 1.6.5
     repository: "https://kafbat.github.io/helm-charts"
     condition: kafka-ui.enabled
     tags:
@@ -73,3 +73,27 @@ dependencies:
     condition: dapr-dashboard.enabled
     tags:
       - dapr-dashboard
+  - name: mlflow
+    version: 0.0.1
+    repository: "https://ertis-research.github.io/helm-charts/"
+    condition: mlflow.enabled
+    tags:
+      - machineLearning
+  - name: minio
+    version: ~0.14.0
+    repository: "oci://registry-1.docker.io/cloudpirates"
+    condition: minio.enabled
+    tags:
+      - machineLearning
+  - name: kmlops
+    version: 0.0.3
+    repository: "https://ertis-research.github.io/helm-charts/"
+    condition: kmlops.enabled
+    tags:
+      - machineLearning
+  - name: bentloy
+    version: 0.0.2
+    repository: "https://ertis-research.github.io/helm-charts/"
+    condition: bentloy.enabled
+    tags:
+      - machineLearning

@@ -38,39 +38,7 @@ spec:
               
               echo "The database initialization has completed."
           env:
-            {{- $external := .Values.opentwinsv2.externalTimescaledb }}
-            - name: PGHOST
-              value: {{ include "opentwinsv2.timescaledbHost" . | quote }}
-            {{- if $external.host }}
-            - name: PGPORT
-              value: {{ $external.port | quote }}
-            - name: PGUSER
-              value: {{ $external.username | quote }}
-            - name: PGDATABASE
-              value: {{ $external.database | quote }}
-            - name: PGPASSWORD
-              valueFrom:
-                secretKeyRef:
-                  {{- if $external.existingSecret }}
-                  name: {{ $external.existingSecret | quote }}
-                  key: {{ $external.existingSecretPasswordKey | quote }}
-                  {{- else }}
-                  name: {{ include "opentwinsv2.fullname" . }}-postgresql-connection-string
-                  key: postgresql-password
-                  {{- end }}
-            {{- else }}
-            - name: PGPORT
-              value: {{ .Values.timescaledb.service.port | quote }}
-            - name: PGUSER
-              value: "postgres"
-            - name: PGDATABASE
-              value: "postgres"
-            - name: PGPASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: {{ .Values.timescaledb.auth.existingSecret | default (include "opentwinsv2.timescaledbHost" .) | quote }}
-                  key: {{ .Values.timescaledb.auth.secretKeys.adminPasswordKey | quote }}
-            {{- end }}
+            {{- include "opentwinsv2.timescaledbAdminEnv" . | trim | nindent 12 }}
           volumeMounts:
             - name: sql-scripts
               mountPath: /scripts

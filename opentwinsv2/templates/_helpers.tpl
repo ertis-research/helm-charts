@@ -217,3 +217,214 @@ Create the name of the service account to use
 {{- default "default" .Values.serviceAccount.name }}
 {{- end }}
 {{- end }}
+
+{{/*
+Machine learning helpers. Those used in the values of the subcharts (mlflow, kmlops and bentloy) are evaluated
+from them, so they must only rely on global values and release data.
+*/}}
+
+{{/*
+Tracking URI of MLflow: external if configured, bundled otherwise.
+*/}}
+{{- define "opentwinsv2.mlflowTrackingUri" -}}
+{{- .Values.global.opentwinsv2.machineLearning.externalMlflow.trackingUri | default (printf "http://%s-mlflow:5000" .Release.Name) }}
+{{- end }}
+
+{{/*
+MinIO endpoint (host:port, without scheme): external if configured, bundled otherwise.
+*/}}
+{{- define "opentwinsv2.minioEndpoint" -}}
+{{- .Values.global.opentwinsv2.machineLearning.externalMinio.endpoint | default (printf "%s-minio:9000" .Release.Name) }}
+{{- end }}
+
+{{/*
+Whether MinIO is reached over HTTPS ("true" or "false").
+*/}}
+{{- define "opentwinsv2.minioSecure" -}}
+{{- $external := .Values.global.opentwinsv2.machineLearning.externalMinio }}
+{{- if and $external.endpoint (eq (toString $external.secure) "true") -}}true{{- else -}}false{{- end -}}
+{{- end }}
+
+{{/*
+MinIO URL, including the scheme.
+*/}}
+{{- define "opentwinsv2.minioUrl" -}}
+{{- printf "%s://%s" (ternary "https" "http" (eq (include "opentwinsv2.minioSecure" .) "true")) (include "opentwinsv2.minioEndpoint" .) }}
+{{- end }}
+
+{{/*
+Name of the Secret with the MinIO credentials (keys root-user and root-password).
+*/}}
+{{- define "opentwinsv2.minioSecretName" -}}
+{{- $external := .Values.global.opentwinsv2.machineLearning.externalMinio }}
+{{- if not $external.endpoint }}
+{{- printf "%s-minio" .Release.Name }}
+{{- else if $external.existingSecret }}
+{{- $external.existingSecret }}
+{{- else }}
+{{- printf "%s-external-minio" .Release.Name }}
+{{- end }}
+{{- end }}
+
+{{/*
+Whether a machine learning component is deployed, following the Helm rules: `<component>.enabled` if it is set,
+the tag otherwise. Empty means no.
+Usage: {{ include "opentwinsv2.mlEnabled" (dict "name" "mlflow" "context" .) }}
+*/}}
+{{- define "opentwinsv2.mlEnabled" -}}
+{{- $component := index .context.Values .name | default dict }}
+{{- $enabled := (.context.Values.tags).machineLearning }}
+{{- if hasKey $component "enabled" }}
+{{- $enabled = $component.enabled }}
+{{- end }}
+{{- if eq (toString $enabled) "true" }}true{{ end }}
+{{- end }}
+
+{{/*
+Port of the database used by the OpenTwins services: external if configured, bundled otherwise.
+*/}}
+{{- define "opentwinsv2.timescaledbPort" -}}
+{{- if .Values.opentwinsv2.externalTimescaledb.host }}
+{{- .Values.opentwinsv2.externalTimescaledb.port }}
+{{- else }}
+{{- .Values.timescaledb.service.port | default 5432 }}
+{{- end }}
+{{- end }}
+
+{{/*
+Environment variables to connect to the database as the configured user, read by the PostgreSQL client tools.
+*/}}
+{{- define "opentwinsv2.timescaledbAdminEnv" -}}
+{{- $external := .Values.opentwinsv2.externalTimescaledb }}
+- name: PGHOST
+  value: {{ include "opentwinsv2.timescaledbHost" . | quote }}
+{{- if $external.host }}
+- name: PGPORT
+  value: {{ $external.port | quote }}
+- name: PGUSER
+  value: {{ $external.username | quote }}
+- name: PGDATABASE
+  value: {{ $external.database | quote }}
+- name: PGPASSWORD
+  valueFrom:
+    secretKeyRef:
+      {{- if $external.existingSecret }}
+      name: {{ $external.existingSecret | quote }}
+      key: {{ $external.existingSecretPasswordKey | quote }}
+      {{- else }}
+      name: {{ include "opentwinsv2.fullname" . }}-postgresql-connection-string
+      key: postgresql-password
+      {{- end }}
+{{- else }}
+- name: PGPORT
+  value: {{ .Values.timescaledb.service.port | quote }}
+- name: PGUSER
+  value: "postgres"
+- name: PGDATABASE
+  value: "postgres"
+- name: PGPASSWORD
+  valueFrom:
+    secretKeyRef:
+      name: {{ .Values.timescaledb.auth.existingSecret | default (include "opentwinsv2.timescaledbHost" .) | quote }}
+      key: {{ .Values.timescaledb.auth.secretKeys.adminPasswordKey | quote }}
+{{- end }}
+{{- end }}
+
+{{/*
+Whether the inference pipelines are deployed: `opentwinsv2.inferencePipelines.enabled` if it is set, and
+together with Bentloy otherwise. Empty means no.
+*/}}
+{{- define "opentwinsv2.inferencePipelinesEnabled" -}}
+{{- $enabled := include "opentwinsv2.mlEnabled" (dict "name" "bentloy" "context" .) }}
+{{- if hasKey .Values.opentwinsv2.inferencePipelines "enabled" }}
+{{- $enabled = .Values.opentwinsv2.inferencePipelines.enabled }}
+{{- end }}
+{{- if eq (toString $enabled) "true" }}true{{ end }}
+{{- end }}
+
+{{/*
+Whether kMLOps uses a database of the OpenTwins PostgreSQL server. Empty means no.
+*/}}
+{{- define "opentwinsv2.kmlopsDatabase" -}}
+{{- if include "opentwinsv2.mlEnabled" (dict "name" "kmlops" "context" .) }}
+{{- $k := .Values.kmlops }}
+{{- if and (eq $k.database.backend "postgres") (not $k.postgres.enabled) (not $k.externalPostgresql.host) }}true{{ end }}
+{{- end }}
+{{- end }}
+
+{{/*
+Fail with a clear message when the machine learning settings are inconsistent.
+*/}}
+{{- define "opentwinsv2.validateMachineLearning" -}}
+{{- $ml := .Values.global.opentwinsv2.machineLearning }}
+{{- $mlflow := include "opentwinsv2.mlEnabled" (dict "name" "mlflow" "context" .) }}
+{{- $minio := include "opentwinsv2.mlEnabled" (dict "name" "minio" "context" .) }}
+{{- $kmlops := include "opentwinsv2.mlEnabled" (dict "name" "kmlops" "context" .) }}
+{{- $bentloy := include "opentwinsv2.mlEnabled" (dict "name" "bentloy" "context" .) }}
+{{- $mlflowUsesMinio := and $mlflow (eq .Values.mlflow.artifacts.backend "s3") }}
+{{- if and (or $mlflow $minio) (or (contains "mlflow" .Release.Name) (contains "minio" .Release.Name)) }}
+{{- fail (printf "The release name '%s' must not contain 'mlflow' or 'minio' when the bundled MLflow or MinIO is deployed" .Release.Name) }}
+{{- end }}
+{{- if and $mlflow $ml.externalMlflow.trackingUri }}
+{{- fail "Set mlflow.enabled=false when global.opentwinsv2.machineLearning.externalMlflow.trackingUri is set" }}
+{{- end }}
+{{- if and $minio $ml.externalMinio.endpoint }}
+{{- fail "Set minio.enabled=false when global.opentwinsv2.machineLearning.externalMinio.endpoint is set" }}
+{{- end }}
+{{- if and (or $kmlops $bentloy) (not (or $mlflow $ml.externalMlflow.trackingUri)) }}
+{{- fail "Set global.opentwinsv2.machineLearning.externalMlflow.trackingUri when MLflow is not deployed, because kMLOps and Bentloy need it" }}
+{{- end }}
+{{- if and (or $kmlops $mlflowUsesMinio) (not (or $minio $ml.externalMinio.endpoint)) }}
+{{- fail "Set global.opentwinsv2.machineLearning.externalMinio.endpoint when MinIO is not deployed, because kMLOps and MLflow need it" }}
+{{- end }}
+{{- $external := $ml.externalMinio }}
+{{- if contains "://" $external.endpoint }}
+{{- fail "Set global.opentwinsv2.machineLearning.externalMinio.endpoint as host:port, without scheme, and use externalMinio.secure to enable HTTPS" }}
+{{- end }}
+{{- if and $external.endpoint (or $kmlops $mlflowUsesMinio) (not $external.existingSecret) (not (and $external.accessKey $external.secretKey)) }}
+{{- fail "Set global.opentwinsv2.machineLearning.externalMinio.existingSecret, or both accessKey and secretKey" }}
+{{- end }}
+{{- $pipelines := include "opentwinsv2.inferencePipelinesEnabled" . }}
+{{- if and $pipelines (not $bentloy) }}
+{{- fail "Deploy Bentloy or set opentwinsv2.inferencePipelines.enabled=false, because the inference pipelines need Bentloy" }}
+{{- end }}
+{{- $kmlopsDatabase := include "opentwinsv2.kmlopsDatabase" . }}
+{{- if or $kmlopsDatabase $pipelines }}
+{{- if not (or .Values.timescaledb.enabled .Values.opentwinsv2.externalTimescaledb.host) }}
+{{- fail "opentwinsv2.connectionString cannot be used for kMLOps and the inference pipelines: set opentwinsv2.externalTimescaledb instead" }}
+{{- end }}
+{{- $admin := "postgres" }}
+{{- if .Values.opentwinsv2.externalTimescaledb.host }}
+{{- $admin = .Values.opentwinsv2.externalTimescaledb.username }}
+{{- end }}
+{{- $users := list }}
+{{- $databases := list }}
+{{- if $kmlopsDatabase }}
+{{- $users = append $users .Values.kmlops.externalPostgresql.user }}
+{{- $databases = append $databases .Values.kmlops.externalPostgresql.database }}
+{{- end }}
+{{- if $pipelines }}
+{{- $users = append $users .Values.opentwinsv2.inferencePipelines.postgresql.user }}
+{{- $databases = append $databases .Values.opentwinsv2.inferencePipelines.postgresql.database }}
+{{- end }}
+{{- if or (has $admin $users) (has "postgres" $users) (has "" $users) (has "" $databases) }}
+{{- fail "kmlops.externalPostgresql and opentwinsv2.inferencePipelines.postgresql need a database and a user of their own, other than the administrator" }}
+{{- end }}
+{{- if or (ne (len $databases) (len (uniq $databases))) (ne (len $users) (len (uniq $users))) }}
+{{- fail "kMLOps and the inference pipelines must use different databases and users" }}
+{{- end }}
+{{- end }}
+{{- if $mlflow }}
+{{- if or .Values.mlflow.nameOverride .Values.mlflow.fullnameOverride (ne (int .Values.mlflow.service.port) 5000) }}
+{{- fail "Do not set mlflow.nameOverride, mlflow.fullnameOverride or mlflow.service.port: kMLOps and Bentloy reach MLflow at <release>-mlflow:5000" }}
+{{- end }}
+{{- end }}
+{{- if $minio }}
+{{- if or .Values.minio.nameOverride .Values.minio.fullnameOverride (ne (int .Values.minio.service.port) 9000) }}
+{{- fail "Do not set minio.nameOverride, minio.fullnameOverride or minio.service.port: kMLOps and MLflow reach MinIO at <release>-minio:9000" }}
+{{- end }}
+{{- if .Values.minio.auth.existingSecret }}
+{{- fail "minio.auth.existingSecret is not supported: use minio.auth.rootPassword, or leave it empty to generate a password" }}
+{{- end }}
+{{- end }}
+{{- end }}

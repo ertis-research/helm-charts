@@ -26,5 +26,17 @@ dependencies:
 - name: dapr-dashboard
   repository: https://dapr.github.io/helm-charts/
   version: 0.15.0
-digest: sha256:b3441a7df6059fbc73821b7047ddeccad6c4b9f65a38afa4bf08722e73c0f383
-generated: "2026-09-15T12:25:11.2521366+02:00"
+- name: mlflow
+  repository: https://ertis-research.github.io/helm-charts/
+  version: 0.0.1
+- name: minio
+  repository: oci://registry-1.docker.io/cloudpirates
+  version: 0.14.0
+- name: kmlops
+  repository: https://ertis-research.github.io/helm-charts/
+  version: 0.0.3
+- name: bentloy
+  repository: https://ertis-research.github.io/helm-charts/
+  version: 0.0.2
+digest: sha256:9d3f209bb3622fef66de3d24d285fc5ab0e5e06bcea6b8dcdd49fa09b673a14e
+generated: "2026-12-03T14:30:53.0604676+02:00"

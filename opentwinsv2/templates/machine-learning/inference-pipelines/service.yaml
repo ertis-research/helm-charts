@@ -1,0 +1,23 @@
+{{- if include "opentwinsv2.inferencePipelinesEnabled" . }}
+{{- $service := .Values.opentwinsv2.inferencePipelines.service }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "opentwinsv2.fullname" . }}-inference-pipelines
+  labels:
+    {{- include "opentwinsv2.labels" . | nindent 4 }}
+    app.kubernetes.io/component: inference-pipelines
+spec:
+  type: {{ $service.type }}
+  selector:
+    {{- include "opentwinsv2.selectorLabels" . | nindent 4 }}
+    app.kubernetes.io/component: inference-pipelines
+  ports:
+    - name: http
+      port: {{ $service.port }}
+      targetPort: http
+      protocol: TCP
+      {{- if and $service.nodePort (ne $service.type "ClusterIP") }}
+      nodePort: {{ $service.nodePort }}
+      {{- end }}
+{{- end }}

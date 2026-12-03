@@ -1,0 +1,69 @@
+{{- include "opentwinsv2.validateMachineLearning" . }}
+{{- $kmlops := include "opentwinsv2.kmlopsDatabase" . }}
+{{- $pipelines := include "opentwinsv2.inferencePipelinesEnabled" . }}
+{{- if and .Values.opentwinsv2.machineLearningDatabase.create (or $kmlops $pipelines) }}
+# A regular Job, not a hook: with --wait, hooks run after the pods are ready, and these pods need the databases to start.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "opentwinsv2.fullname" . }}-ml-postgresql-init-{{ .Release.Revision }}
+  labels:
+    {{- include "opentwinsv2.labels" . | nindent 4 }}
+    app.kubernetes.io/component: ml-postgresql-init
+spec:
+  backoffLimit: 10
+  template:
+    metadata:
+      labels:
+        {{- include "opentwinsv2.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: ml-postgresql-init
+    spec:
+      restartPolicy: OnFailure
+      containers:
+        - name: ml-postgresql-init
+          image: postgres:15-alpine
+          command:
+            - /bin/sh
+            - -c
+          args:
+            - |
+              set -e
+              until pg_isready; do
+                echo "Database unavailable. Retrying in 2 seconds..."
+                sleep 2
+              done
+              create_database() {
+                echo "Preparing database $1 owned by $2"
+                psql -v ON_ERROR_STOP=1 -v db="$1" -v usr="$2" -v pw="$ML_PASSWORD" <<'SQL'
+              SELECT format('CREATE ROLE %I', :'usr') WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = :'usr') \gexec
+              ALTER ROLE :"usr" WITH LOGIN PASSWORD :'pw';
+              GRANT :"usr" TO CURRENT_USER;
+              SELECT format('CREATE DATABASE %I OWNER %I', :'db', :'usr') WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = :'db') \gexec
+              SQL
+              }
+              {{- if $kmlops }}
+              create_database "$KMLOPS_DATABASE" "$KMLOPS_USER"
+              {{- end }}
+              {{- if $pipelines }}
+              create_database "$PIPELINES_DATABASE" "$PIPELINES_USER"
+              {{- end }}
+          env:
+            {{- include "opentwinsv2.timescaledbAdminEnv" . | trim | nindent 12 }}
+            - name: ML_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Release.Name }}-ml-postgresql
+                  key: password
+            {{- if $kmlops }}
+            - name: KMLOPS_DATABASE
+              value: {{ .Values.kmlops.externalPostgresql.database | quote }}
+            - name: KMLOPS_USER
+              value: {{ .Values.kmlops.externalPostgresql.user | quote }}
+            {{- end }}
+            {{- if $pipelines }}
+            - name: PIPELINES_DATABASE
+              value: {{ .Values.opentwinsv2.inferencePipelines.postgresql.database | quote }}
+            - name: PIPELINES_USER
+              value: {{ .Values.opentwinsv2.inferencePipelines.postgresql.user | quote }}
+            {{- end }}
+{{- end }}

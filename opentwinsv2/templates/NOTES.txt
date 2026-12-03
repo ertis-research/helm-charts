@@ -10,3 +10,32 @@ Thank you for installing OpenTwinsV2!
 
 Your Helm release has been successfully deployed.
 
+
+{{- $ns := .Release.Namespace }}
+{{- $mlflow := include "opentwinsv2.mlEnabled" (dict "name" "mlflow" "context" .) }}
+{{- $minio := include "opentwinsv2.mlEnabled" (dict "name" "minio" "context" .) }}
+{{- $kmlops := include "opentwinsv2.mlEnabled" (dict "name" "kmlops" "context" .) }}
+{{- $bentloy := include "opentwinsv2.mlEnabled" (dict "name" "bentloy" "context" .) }}
+{{- if or $mlflow $minio $kmlops $bentloy }}
+
+Machine learning components:
+  MLflow: {{ include "opentwinsv2.mlflowTrackingUri" . }}{{ if not $mlflow }} (external){{ end }}
+  MinIO: {{ include "opentwinsv2.minioUrl" . }}{{ if not $minio }} (external){{ end }}
+
+Open the deployed ones from your computer with:
+{{- if $mlflow }}
+  kubectl port-forward -n {{ $ns }} svc/{{ .Release.Name }}-mlflow 5000:5000
+{{- end }}
+{{- if $minio }}
+  kubectl port-forward -n {{ $ns }} svc/{{ .Release.Name }}-minio 9090:{{ .Values.minio.service.consolePort }}
+{{- end }}
+{{- if $kmlops }}
+  kubectl port-forward -n {{ $ns }} svc/$(kubectl get svc -n {{ $ns }} -l app.kubernetes.io/instance={{ .Release.Name }},app.kubernetes.io/name=kmlops -o name | cut -d/ -f2) 8000:{{ .Values.kmlops.service.port }}
+{{- end }}
+{{- if $bentloy }}
+  kubectl port-forward -n {{ $ns }} svc/$(kubectl get svc -n {{ $ns }} -l app.kubernetes.io/instance={{ .Release.Name }},app.kubernetes.io/name=bentloy -o name | cut -d/ -f2) 8001:{{ .Values.bentloy.service.port }}
+{{- end }}
+{{- if include "opentwinsv2.inferencePipelinesEnabled" . }}
+  kubectl port-forward -n {{ $ns }} svc/{{ include "opentwinsv2.fullname" . }}-inference-pipelines 8002:{{ .Values.opentwinsv2.inferencePipelines.service.port }}
+{{- end }}
+{{- end }}

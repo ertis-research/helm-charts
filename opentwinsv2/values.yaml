@@ -1,3 +1,10 @@
+# -- Switches that install or skip groups of components.
+tags:
+  # -- Deploy the machine learning components: MLflow, MinIO, kMLOps, Bentloy and the inference pipelines. `true` installs all
+  # of them, connected to each other and to OpenTwins, and requires a container registry for Bentloy (`bentloy.registry`). `false` installs none of them.
+  # A single component can be skipped by setting `<component>.enabled` to `false`, which takes precedence over this tag.
+  machineLearning: false
+
 # -- Values shared with the subcharts.
 global:
   # -- OpenTwins settings shared with the subcharts.
@@ -13,6 +20,28 @@ global:
       # reachable from the cluster without TLS or authentication, and either create topics automatically or
       # have them created beforehand.
       externalBrokers: ""
+    # -- Machine learning services shared by MLflow, kMLOps and Bentloy. Used only with the machine learning components
+    # (see `tags.machineLearning`).
+    machineLearning:
+      # -- External MLflow, used instead of the bundled one. Requires `mlflow.enabled: false`.
+      externalMlflow:
+        # -- Tracking URI (`http://<host>:<port>`). Leave empty to use the bundled MLflow. The server must be reachable from the
+        # cluster without authentication and accept artifact uploads (`--serve-artifacts`). It keeps its own artifact storage.
+        trackingUri: ""
+      # -- External MinIO or S3-compatible storage, used instead of the bundled MinIO. Requires `minio.enabled: false`.
+      externalMinio:
+        # -- Endpoint (`host:port`, without scheme). Leave empty to use the bundled MinIO.
+        endpoint: ""
+        # -- Connect with HTTPS. `true` uses HTTPS and `false` uses plain HTTP.
+        secure: false
+        # -- Access key, stored in a Secret created by this chart. The account must be able to create buckets.
+        # Ignored if `existingSecret` is set. Do not commit it.
+        accessKey: ""
+        # -- Secret key, stored in a Secret created by this chart. Ignored if `existingSecret` is set. Do not commit it.
+        secretKey: ""
+        # -- Existing Secret in the release namespace with the credentials in the keys `root-user` (access key) and
+        # `root-password` (secret key). It is recommended over `accessKey` and `secretKey`.
+        existingSecret: ""
 
 # -- OpenTwins services and the settings they share.
 opentwinsv2:
@@ -319,6 +348,95 @@ opentwinsv2:
     # - name: MY_VARIABLE
     #   value: "my-value"
 
+  # -- Databases of kMLOps and the inference pipelines. They are created in the same PostgreSQL server as the OpenTwins data
+  # (TimescaleDB, bundled or external), each one with its own database and user.
+  machineLearningDatabase:
+    # -- Create the databases and users. It requires a database user that can create both. Set to `false` to create them
+    # beforehand, with the password set in `password`.
+    create: true
+    # -- Password of both users, stored in a Secret created by this chart. Leave empty to generate a random one, which is kept
+    # across upgrades. Set it if the chart is rendered without access to the cluster (for example, GitOps). Do not commit it.
+    password: ""
+
+  # -- Inference pipelines service, which runs Bentloy models on a schedule with data from things and publishes the results
+  # to Kafka. `enabled` is left unset on purpose: the service is deployed together with Bentloy. Set `enabled` to `false` to
+  # skip it. The API has no authentication, so do not expose it publicly. The pipelines run in the release namespace.
+  inferencePipelines:
+    # -- Number of pods. Values greater than `1` use more resources.
+    replicaCount: 1
+
+    # -- Container image of the API.
+    image:
+      # -- Image repository. The nodes must be able to pull from it.
+      repository: docker.ertis.uma.es/opentwinsv2-release/opentwinsv2-inference-pipelines
+      # -- Image tag. Changing it deploys another version of the service.
+      tag: "0.0.1"
+      # -- Image pull policy. `Always` checks the registry every time a pod starts, `IfNotPresent` pulls the image only if
+      # the node does not have it, and `Never` requires the image to be already present on the node.
+      pullPolicy: Always
+
+    # -- Worker that runs each prediction. Changes do not reach existing pipelines until they are saved again.
+    worker:
+      # -- Container image of the worker.
+      image:
+        # -- Image repository. It must be public or pullable by the default ServiceAccount of the release namespace.
+        repository: docker.ertis.uma.es/opentwinsv2-release/opentwinsv2-inference-pipelines-worker
+        # -- Image tag. Keep it compatible with the API image.
+        tag: "0.0.1"
+
+    # -- Existing Secrets used to pull the API image. They do not apply to the worker. Example: `[{name: my-credentials}]`.
+    imagePullSecrets: []
+
+    # -- Database of the pipelines (see `opentwinsv2.machineLearningDatabase`).
+    postgresql:
+      # -- Database name. It must differ from the kMLOps one. Changing it does not move the stored pipelines.
+      database: inference_pipelines
+      # -- Database user, which must not be the administrator. Its password is reset by the chart.
+      user: inference_pipelines
+
+    # -- Kubernetes Service of the API.
+    service:
+      # -- Kubernetes Service type. `ClusterIP` exposes it only inside the cluster, `NodePort` also exposes it on every node,
+      # and `LoadBalancer` requests an external load balancer.
+      type: ClusterIP
+      # -- Port exposed by the Service.
+      port: 8000
+      # -- Node port used when `type` is `NodePort` or `LoadBalancer`. Leave empty to let Kubernetes assign one.
+      nodePort: ""
+
+    # -- Pod security context. Empty by default because the image runs as root.
+    podSecurityContext: {}
+    # -- Container security context. Empty by default because the image runs as root.
+    securityContext: {}
+    # -- Resource requests and limits of the API container. They do not apply to the workers.
+    resources: {}
+    # -- Liveness probe of the API, which restarts the container if it fails.
+    livenessProbe:
+      # -- HTTP request of the probe.
+      httpGet:
+        # -- Path of the request.
+        path: /
+        # -- Port of the request.
+        port: http
+      # -- Seconds to wait before the first check.
+      initialDelaySeconds: 30
+      # -- Seconds between checks.
+      periodSeconds: 20
+    # -- Readiness probe of the API, which stops sending traffic to the pod if it fails.
+    readinessProbe:
+      # -- HTTP request of the probe.
+      httpGet:
+        # -- Path of the request.
+        path: /
+        # -- Port of the request.
+        port: http
+      # -- Seconds to wait before the first check.
+      initialDelaySeconds: 5
+      # -- Seconds between checks.
+      periodSeconds: 10
+    # -- Additional environment variables of the container, in Kubernetes `env` format.
+    extraEnv: []
+
 
 # -- Redpanda, the default Kafka provider. It is deployed unless `redpanda.enabled` is `false`. Set `redpanda.enabled` to
 # `false` when `global.opentwinsv2.kafka.provider` is not `redpanda`, and leave it unset otherwise, because the Redpanda
@@ -585,3 +703,150 @@ grafana:
     # which collide with those of another release with the same name, and lets Grafana sidecars (if enabled)
     # read ConfigMaps and Secrets in every namespace.
     namespaced: true
+
+# The machine learning components below are deployed when `tags.machineLearning` is `true`. `<component>.enabled` is left unset
+# on purpose: when it is set, it takes precedence over the tag (`false` skips the component, `true` deploys it anyway).
+
+# -- MLflow, which tracks experiments and stores models. It has no authentication, so do not expose it publicly.
+# Any other value of the ertis/mlflow chart can also be set here, except its name and Service port, which must not change.
+mlflow:
+  # -- Storage of the MLflow artifacts and models.
+  artifacts:
+    # -- Where they are stored. `s3` uses the bundled or external MinIO, and `local` uses the MLflow volume
+    # (increase `mlflow.persistence.size` accordingly).
+    backend: s3
+    # -- Object storage settings. Used only when `backend` is `s3`.
+    s3:
+      # -- URL of the object storage. The default follows `global.opentwinsv2.machineLearning.externalMinio`.
+      endpoint: '{{ include "opentwinsv2.minioUrl" . }}'
+      # -- Bucket of the artifacts, created if it does not exist. Keep it different from `kmlops.bucketName`.
+      bucket: mlflow
+      # -- Secret with the credentials. The default follows `global.opentwinsv2.machineLearning.externalMinio`.
+      existingSecret: '{{ include "opentwinsv2.minioSecretName" . }}'
+      # -- Key of the Secret that contains the access key.
+      accessKeyKey: root-user
+      # -- Key of the Secret that contains the secret key.
+      secretKeyKey: root-password
+  # -- Kubernetes Service of MLflow.
+  service:
+    # -- Kubernetes Service type. `ClusterIP` exposes it only inside the cluster, `NodePort` also exposes it on every node,
+    # and `LoadBalancer` requests an external load balancer.
+    # To open MLflow from outside the cluster, also set `extraAllowedHosts`.
+    type: ClusterIP
+    # -- Node port used when `type` is `NodePort` or `LoadBalancer`. Leave empty to let Kubernetes assign one.
+    nodePort: ""
+  # -- Additional `Host` headers accepted by MLflow, such as `<node>:<nodePort>`. Requests with other hosts are rejected with
+  # HTTP 403. The in-cluster names, `localhost` and the Ingress hosts are always accepted.
+  extraAllowedHosts: []
+
+# -- MinIO, the object storage of MLflow and kMLOps. Any other value of the MinIO chart can also be set here, except its name,
+# its Service port and `auth.existingSecret`, which must not change.
+minio:
+  # -- Credentials of MinIO, stored in a Secret created by the MinIO chart.
+  auth:
+    # -- Root user.
+    rootUser: admin
+    # -- Root password. Leave empty to generate a random one, which is kept across upgrades. Do not commit it.
+    rootPassword: ""
+  # -- Kubernetes Service of MinIO.
+  service:
+    # -- Kubernetes Service type. `ClusterIP` exposes it only inside the cluster, `NodePort` also exposes it on every node,
+    # and `LoadBalancer` requests an external load balancer.
+    type: ClusterIP
+    # -- Node ports used when `type` is `NodePort` or `LoadBalancer`. Write them between quotes.
+    nodePorts:
+      # -- Node port of the API. Leave empty to let Kubernetes assign one.
+      api: ""
+      # -- Node port of the web console. Leave empty to let Kubernetes assign one.
+      console: ""
+
+# -- kMLOps, which trains models. Any other value of the ertis/kmlops chart can also be set here.
+kmlops:
+  # -- MinIO bundled with kMLOps.
+  minio:
+    # -- Deploy it. Keep `false`: kMLOps uses the MinIO of this chart or the external one.
+    enabled: false
+  # -- MLflow bundled with kMLOps.
+  mlflow:
+    # -- Deploy it. Keep `false`: kMLOps uses the MLflow of this chart or the external one.
+    enabled: false
+  # -- Training store of kMLOps.
+  database:
+    # -- `postgres` uses a database of the OpenTwins PostgreSQL server, and `sqlite` uses a file on a volume of its own.
+    backend: postgres
+  # -- PostgreSQL bundled with kMLOps.
+  postgres:
+    # -- Deploy it. Keep `false` to use the OpenTwins PostgreSQL server.
+    enabled: false
+  # -- Database of kMLOps (see `opentwinsv2.machineLearningDatabase`). To use another server, set `host`, `port` and the
+  # Secret settings below.
+  externalPostgresql:
+    # -- Host of another PostgreSQL server. Leave empty to use the OpenTwins one.
+    host: ""
+    # -- Database name. It must differ from the inference pipelines one. Changing it does not move the stored data.
+    database: kmlops
+    # -- Database user, which must not be the administrator. Its password is reset by the chart.
+    user: kmlops
+    # -- Secret with the connection data. The default one is created by this chart.
+    existingSecret: '{{ .Release.Name }}-ml-postgresql'
+    # -- Key of the Secret that contains the password.
+    existingSecretPasswordKey: password
+    # -- Key of the Secret that contains the host. Used only when `host` is empty.
+    existingSecretHostKey: host
+    # -- Key of the Secret that contains the port. Used only when `host` is empty.
+    existingSecretPortKey: port
+  # -- MinIO used by kMLOps. Change it with `global.opentwinsv2.machineLearning.externalMinio`.
+  externalMinio:
+    # -- Endpoint (`host:port`). The default follows the global settings.
+    endpoint: '{{ include "opentwinsv2.minioEndpoint" . }}'
+    # -- Use HTTPS. The default follows the global settings.
+    secure: '{{ include "opentwinsv2.minioSecure" . }}'
+    # -- Secret with the credentials. The default follows the global settings.
+    existingSecret: '{{ include "opentwinsv2.minioSecretName" . }}'
+    # -- Key of the Secret that contains the access key.
+    existingSecretAccessKeyKey: root-user
+    # -- Key of the Secret that contains the secret key.
+    existingSecretSecretKeyKey: root-password
+  # -- MLflow used by kMLOps. Change it with `global.opentwinsv2.machineLearning.externalMlflow`.
+  externalMlflow:
+    # -- Tracking URI. The default follows the global settings.
+    trackingUri: '{{ include "opentwinsv2.mlflowTrackingUri" . }}'
+  # -- Kubernetes Service of kMLOps.
+  service:
+    # -- Kubernetes Service type. `ClusterIP` exposes it only inside the cluster, `NodePort` also exposes it on every node,
+    # and `LoadBalancer` requests an external load balancer.
+    type: ClusterIP
+    # -- Node port used when `type` is `NodePort` or `LoadBalancer`. Leave empty to let Kubernetes assign one.
+    nodePort: ""
+
+# -- Bentloy, which serves the models registered in MLflow and gets their files through it.
+# Any other value of the ertis/bentloy chart can also be set here.
+bentloy:
+  # -- MLflow bundled with Bentloy.
+  mlflow:
+    # -- Deploy it. Keep `false`: Bentloy uses the MLflow of this chart or the external one.
+    enabled: false
+  # -- MLflow used by Bentloy. Change it with `global.opentwinsv2.machineLearning.externalMlflow`.
+  externalMlflow:
+    # -- Tracking URI. The default follows the global settings.
+    trackingUri: '{{ include "opentwinsv2.mlflowTrackingUri" . }}'
+  # -- Container registry where Bentloy pushes the model images. Its credentials need push permission.
+  registry:
+    # -- Host (and optional port) of the registry, without scheme. Required when Bentloy is deployed.
+    server: ""
+    # -- Path prefix inside the registry. Leave empty to use its root.
+    namespace: ""
+    # -- User of the registry. Required with `password` unless `existingSecret` is set.
+    username: ""
+    # -- Password or token of the registry, stored in a Secret. Ignored if `existingSecret` is set. Do not commit it.
+    password: ""
+    # -- Existing Secret of type `kubernetes.io/dockerconfigjson` in the release namespace.
+    # It is recommended over `username` and `password`.
+    existingSecret: ""
+  # -- Kubernetes Service of the Bentloy gateway.
+  service:
+    # -- Kubernetes Service type. `ClusterIP` exposes it only inside the cluster, `NodePort` also exposes it on every node,
+    # and `LoadBalancer` requests an external load balancer.
+    type: ClusterIP
+    # -- Node port used when `type` is `NodePort` or `LoadBalancer`. Leave empty to let Kubernetes assign one.
+    nodePort: ""
