@@ -2542,6 +2542,32 @@ entries:
   bentloy:
   - apiVersion: v2
     appVersion: 0.0.1
+    created: "2026-12-03T09:30:45.619753441Z"
+    dependencies:
+    - condition: mlflow.enabled
+      name: mlflow
+      repository: https://ertis-research.github.io/helm-charts/
+      version: 0.0.1
+    description: API gateway that deploys and serves MLflow models on Kubernetes with
+      BentoML, building one model image per model with Kaniko.
+    digest: 4903b3e838b9e3e80e617a0a0b63d008d0ddc8c36951f3ca06dfb6bd549de74b
+    home: https://github.com/ertis-research/bentloy
+    keywords:
+    - mlops
+    - machine-learning
+    - model-serving
+    - bentoml
+    - mlflow
+    - kaniko
+    name: bentloy
+    sources:
+    - https://github.com/ertis-research/bentloy
+    type: application
+    urls:
+    - https://github.com/ertis-research/helm-charts/releases/download/bentloy-0.0.2/bentloy-0.0.2.tgz
+    version: 0.0.2
+  - apiVersion: v2
+    appVersion: 0.0.1
     created: "2026-11-30T15:43:41.464040077Z"
     dependencies:
     - condition: mlflow.enabled
@@ -2567,6 +2593,41 @@ entries:
     - https://github.com/ertis-research/helm-charts/releases/download/bentloy-0.0.1/bentloy-0.0.1.tgz
     version: 0.0.1
   kmlops:
+  - apiVersion: v2
+    appVersion: 0.0.1
+    created: "2026-12-03T09:30:45.824652381Z"
+    dependencies:
+    - condition: minio.enabled
+      name: minio
+      repository: oci://registry-1.docker.io/cloudpirates
+      version: ~0.14.0
+    - condition: postgres.enabled
+      name: postgres
+      repository: oci://registry-1.docker.io/cloudpirates
+      version: ~0.22.1
+    - condition: mlflow.enabled
+      name: mlflow
+      repository: https://ertis-research.github.io/helm-charts/
+      version: 0.0.1
+    description: Lightweight Kubernetes-native MLOps service that trains Ludwig models
+      as Kubernetes Jobs, stores datasets in MinIO and tracks experiments and models
+      in MLflow.
+    digest: 73a8a3537e1d1c7271536021735926091c799486b15c82b9428426e661fd01cc
+    home: https://github.com/ertis-research/kmlops
+    keywords:
+    - mlops
+    - machine-learning
+    - ludwig
+    - mlflow
+    - minio
+    - opentwins
+    name: kmlops
+    sources:
+    - https://github.com/ertis-research/kmlops
+    type: application
+    urls:
+    - https://github.com/ertis-research/helm-charts/releases/download/kmlops-0.0.2/kmlops-0.0.2.tgz
+    version: 0.0.2
   - apiVersion: v2
     appVersion: 0.0.1
     created: "2026-11-26T09:30:27.478206611Z"
@@ -3096,4 +3157,4 @@ entries:
     urls:
     - https://github.com/ertis-research/helm-charts/releases/download/opentwinsv2-0.0.1/opentwinsv2-0.0.1.tgz
     version: 0.0.1
-generated: "2026-12-02T15:42:48.242237684Z"
+generated: "2026-12-03T09:30:45.824717608Z"
