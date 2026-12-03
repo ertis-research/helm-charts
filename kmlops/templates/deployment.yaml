@@ -114,9 +114,23 @@ spec:
               value: /data/kmlops.db
             {{- else }}
             - name: POSTGRES_HOST
+              {{- if include "kmlops.postgres.hostFromSecret" . }}
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "kmlops.postgres.secretName" . }}
+                  key: {{ .Values.externalPostgresql.existingSecretHostKey }}
+              {{- else }}
               value: {{ include "kmlops.postgres.host" . | quote }}
+              {{- end }}
             - name: POSTGRES_PORT
+              {{- if and (include "kmlops.postgres.hostFromSecret" .) .Values.externalPostgresql.existingSecretPortKey }}
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "kmlops.postgres.secretName" . }}
+                  key: {{ .Values.externalPostgresql.existingSecretPortKey }}
+              {{- else }}
               value: {{ include "kmlops.postgres.port" . | quote }}
+              {{- end }}
             - name: POSTGRES_DB
               value: {{ include "kmlops.postgres.database" . | quote }}
             - name: POSTGRES_USER

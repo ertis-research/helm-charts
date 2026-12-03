@@ -214,6 +214,11 @@ Whether this chart must create its own credentials Secret.
 {{/*
 PostgreSQL connection settings.
 */}}
+{{- define "kmlops.postgres.hostFromSecret" -}}
+{{- $external := .Values.externalPostgresql -}}
+{{- if and (not .Values.postgres.enabled) (not $external.host) $external.existingSecret $external.existingSecretHostKey -}}true{{- end -}}
+{{- end }}
+
 {{- define "kmlops.postgres.host" -}}
 {{- if .Values.postgres.enabled -}}
 {{- include "kmlops.postgres.fullname" . -}}
@@ -250,7 +255,7 @@ PostgreSQL connection settings.
 {{- if .Values.postgres.enabled -}}
 {{- dig "auth" "existingSecret" "" .Values.postgres | default (include "kmlops.postgres.fullname" .) -}}
 {{- else if .Values.externalPostgresql.existingSecret -}}
-{{- .Values.externalPostgresql.existingSecret -}}
+{{- tpl .Values.externalPostgresql.existingSecret . -}}
 {{- else -}}
 {{- include "kmlops.secretName" . -}}
 {{- end -}}

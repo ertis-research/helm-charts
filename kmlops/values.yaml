@@ -202,7 +202,8 @@ externalMinio:
   existingSecretSecretKeyKey: secret-key
 
 externalPostgresql:
-  # -- Hostname of an external PostgreSQL server. Required when `database.backend` is `postgres` and `postgres.enabled` is `false`.
+  # -- Hostname of an external PostgreSQL server. Required when `database.backend` is `postgres` and `postgres.enabled` is `false`,
+  # unless it is read from `existingSecret` with `existingSecretHostKey`.
   host: ""
   # -- Port of the external PostgreSQL server.
   port: 5432
@@ -213,9 +214,16 @@ externalPostgresql:
   # -- PostgreSQL password. Stored in a Secret created by this chart. Ignored when `externalPostgresql.existingSecret` is set.
   password: ""
   # -- Name of an existing Secret containing the PostgreSQL password. Takes precedence over `externalPostgresql.password`.
+  # Rendered with `tpl`.
   existingSecret: ""
   # -- Key of `externalPostgresql.existingSecret` holding the password.
   existingSecretPasswordKey: password
+  # -- Key of `externalPostgresql.existingSecret` holding the hostname. Used only when `externalPostgresql.host` is empty.
+  # Leave empty to set the hostname in `externalPostgresql.host`.
+  existingSecretHostKey: ""
+  # -- Key of `externalPostgresql.existingSecret` holding the port. Used only together with `existingSecretHostKey`.
+  # Leave empty to use `externalPostgresql.port`.
+  existingSecretPortKey: ""
 
 externalMlflow:
   # -- Tracking URI of an external MLflow server (e.g. `http://<host>:<port>`). Used only when `mlflow.enabled` is `false`.
