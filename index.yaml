@@ -2595,6 +2595,41 @@ entries:
   kmlops:
   - apiVersion: v2
     appVersion: 0.0.1
+    created: "2026-12-03T12:29:46.978989751Z"
+    dependencies:
+    - condition: minio.enabled
+      name: minio
+      repository: oci://registry-1.docker.io/cloudpirates
+      version: ~0.14.0
+    - condition: postgres.enabled
+      name: postgres
+      repository: oci://registry-1.docker.io/cloudpirates
+      version: ~0.22.1
+    - condition: mlflow.enabled
+      name: mlflow
+      repository: https://ertis-research.github.io/helm-charts/
+      version: 0.0.1
+    description: Lightweight Kubernetes-native MLOps service that trains Ludwig models
+      as Kubernetes Jobs, stores datasets in MinIO and tracks experiments and models
+      in MLflow.
+    digest: 681cf418936a515f3700447ca7572558a14cb14f2ef2a5ed67b7c4cc0f6b7acb
+    home: https://github.com/ertis-research/kmlops
+    keywords:
+    - mlops
+    - machine-learning
+    - ludwig
+    - mlflow
+    - minio
+    - opentwins
+    name: kmlops
+    sources:
+    - https://github.com/ertis-research/kmlops
+    type: application
+    urls:
+    - https://github.com/ertis-research/helm-charts/releases/download/kmlops-0.0.3/kmlops-0.0.3.tgz
+    version: 0.0.3
+  - apiVersion: v2
+    appVersion: 0.0.1
     created: "2026-12-03T09:30:45.824652381Z"
     dependencies:
     - condition: minio.enabled
@@ -3157,4 +3192,4 @@ entries:
     urls:
     - https://github.com/ertis-research/helm-charts/releases/download/opentwinsv2-0.0.1/opentwinsv2-0.0.1.tgz
     version: 0.0.1
-generated: "2026-12-03T09:30:45.824717608Z"
+generated: "2026-12-03T12:29:46.979056009Z"
