@@ -166,6 +166,14 @@ bentloy:
 > - Credentials are always required: `existingSecret`, or `username` and `password`. If you replace the Bentloy images with private ones, use an `existingSecret` with the credentials of both registries.
 > - Without a registry, set `bentloy.enabled: false`. Models can still be trained and stored, but not served with Bentloy. The inference pipelines are not deployed either.
 
+> [!WARNING]
+> Kaniko, which pushes the model images, only trusts the certificate authorities included in its own image. A registry certificate that is valid in browsers and other clients can still be rejected. The deployment then fails with `Registry push denied`, even if the credentials are correct, and the log of the `bentloy-build-*` pod shows `x509: certificate signed by unknown authority`. This happens, for example, with the GEANT/HARICA certificates rooted in HARICA TLS RSA Root CA 2021 and the default Kaniko image.
+>
+> To solve it, use one of these options:
+> - Configure the registry to serve a certificate chain that leads to a CA trusted by the Kaniko image.
+> - Set `bentloy.kaniko.image` and `bentloy.kaniko.tag` to a Kaniko image whose CA bundle includes the CA of the registry.
+> - Set `bentloy.kaniko.skipTlsVerify: true`. Use it only on trusted networks: Kaniko sends the registry credentials without verifying the registry, so they could be intercepted.
+
 To skip a single component, set `<component>.enabled` to `false`, for example `bentloy.enabled: false`.
 
 kMLOps and the inference pipelines store their data in the same PostgreSQL server as OpenTwins (TimescaleDB, bundled or external). The chart creates a separate database and user for each one. With an external server, the configured user must be able to create databases and users; otherwise, create them beforehand and set `opentwinsv2.machineLearningDatabase.create: false` and `opentwinsv2.machineLearningDatabase.password`.

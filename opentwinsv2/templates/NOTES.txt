@@ -38,4 +38,8 @@ Open the deployed ones from your computer with:
 {{- if include "opentwinsv2.inferencePipelinesEnabled" . }}
   kubectl port-forward -n {{ $ns }} svc/{{ include "opentwinsv2.fullname" . }}-inference-pipelines 8002:{{ .Values.opentwinsv2.inferencePipelines.service.port }}
 {{- end }}
+{{- if and $bentloy (ne (toString .Values.bentloy.kaniko.skipTlsVerify) "true") }}
+
+If a Bentloy model build fails with "x509: certificate signed by unknown authority", see the registry TLS warning in the README of this chart.
+{{- end }}
 {{- end }}

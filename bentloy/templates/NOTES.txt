@@ -40,6 +40,10 @@ Bentloy has been deployed in namespace {{ .Release.Namespace }}.
   kubectl --namespace {{ .Release.Namespace }} port-forward svc/{{ include "bentloy.mlflow.fullname" . }} 5000:{{ dig "service" "port" 5000 .Values.mlflow }}
   Then open http://localhost:5000
 {{- end }}
+{{- if ne (toString .Values.kaniko.skipTlsVerify) "true" }}
+
+If a model build fails with "x509: certificate signed by unknown authority", see the registry TLS warning in the README of this chart.
+{{- end }}
 
 Note: the gateway creates resources at runtime that are not managed by this chart and are NOT removed by "helm uninstall":
   - model Deployments and Services named "{{ .Values.models.servicePrefix }}-<model>"

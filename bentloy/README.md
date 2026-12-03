@@ -35,6 +35,14 @@ These Jobs pull the following images at runtime:
 - An external MLflow tracking server when `mlflow.enabled` is `false`.
 - To use the `bentloy` CLI, note that it port-forwards to `svc/bentloy-gateway`: install with the release name `bentloy` and set its `GATEWAY_PORT` to `service.port` (`8000`).
 
+> [!WARNING]
+> Kaniko, which pushes the model images, only trusts the certificate authorities included in its own image. A registry certificate that is valid in browsers and other clients can still be rejected. The deployment then fails with `Registry push denied`, even if the credentials are correct, and the log of the `bentloy-build-*` pod shows `x509: certificate signed by unknown authority`. This happens, for example, with the GEANT/HARICA certificates rooted in HARICA TLS RSA Root CA 2021 and the default Kaniko image.
+>
+> To solve it, use one of these options:
+> - Configure the registry to serve a certificate chain that leads to a CA trusted by the Kaniko image.
+> - Set `kaniko.image` and `kaniko.tag` to a Kaniko image whose CA bundle includes the CA of the registry.
+> - Set `kaniko.skipTlsVerify: true`. Use it only on trusted networks: Kaniko sends the registry credentials without verifying the registry, so they could be intercepted.
+
 ## Installation
 
 Add the ERTIS Research Helm repository and update the local index:
@@ -152,7 +160,7 @@ The documentation of every value of the bundled MLflow can be found in the [erti
 | `registry.existingSecret` | string | `""` | Name of an existing `kubernetes.io/dockerconfigjson` Secret with push permissions, rendered with `tpl`. When set, `registry.username` and `registry.password` are ignored and no Secret is created. |
 | `kaniko.image` | string | `"gcr.io/kaniko-project/executor"` | Kaniko executor image repository used by the build Jobs created by the gateway. |
 | `kaniko.tag` | string | `"v1.23.2-debug"` | Kaniko executor image tag. The default is the `-debug` variant used upstream, which includes a shell. |
-| `kaniko.skipTlsVerify` | bool | `false` | Skip TLS verification when Kaniko pulls from and pushes to the registry. `true` is needed for registries with self-signed certificates or plain HTTP; `false` verifies certificates. |
+| `kaniko.skipTlsVerify` | bool | `false` | Skip TLS verification when Kaniko pulls from and pushes to the registry. `false` verifies certificates using only the CA bundle of the Kaniko image, so a valid public certificate can be rejected if its root CA is not in that bundle (`x509: certificate signed by unknown authority`). `true` is needed for self-signed certificates, plain HTTP or an unrecognized CA, but Kaniko then sends the registry credentials without checking the identity of the registry. |
 | `kaniko.cache` | bool | `true` | Enable the Kaniko layer cache in `<registry.server>[/<registry.namespace>]/kaniko-cache`. `true` makes builds faster but the registry stores the extra cache images; `false` builds every image from scratch. |
 | `models.servicePrefix` | string | `"bentloy-model"` | Prefix of the Deployments and Services the gateway creates for each model (`<servicePrefix>-<model>`). They are created at runtime and not removed on uninstall. |
 | `models.urlTemplate` | string | `null` | Template of the URL the gateway uses to reach a model Service, with the `{service_name}` placeholder. `null` or empty keeps the application default `http://{service_name}:3000`. |

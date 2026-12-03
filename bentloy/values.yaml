@@ -55,7 +55,10 @@ kaniko:
   # -- Kaniko executor image tag. The default is the `-debug` variant used upstream, which includes a shell.
   tag: v1.23.2-debug
   # -- Skip TLS verification when Kaniko pulls from and pushes to the registry.
-  # `true` is needed for registries with self-signed certificates or plain HTTP; `false` verifies certificates.
+  # `false` verifies certificates using only the CA bundle of the Kaniko image, so a valid public certificate can be
+  # rejected if its root CA is not in that bundle (`x509: certificate signed by unknown authority`).
+  # `true` is needed for self-signed certificates, plain HTTP or an unrecognized CA, but Kaniko then sends the registry
+  # credentials without checking the identity of the registry.
   skipTlsVerify: false
   # -- Enable the Kaniko layer cache. `true` caches layers in `<registry.server>[/<registry.namespace>]/kaniko-cache`
   # so the dependency layers are reused across builds (builds are faster, the registry stores the extra cache images).

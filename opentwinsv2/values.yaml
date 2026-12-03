@@ -831,6 +831,7 @@ bentloy:
     # -- Tracking URI. The default follows the global settings.
     trackingUri: '{{ include "opentwinsv2.mlflowTrackingUri" . }}'
   # -- Container registry where Bentloy pushes the model images. Its credentials need push permission.
+  # Kaniko must trust its TLS certificate: see `bentloy.kaniko.skipTlsVerify` in the README.
   registry:
     # -- Host (and optional port) of the registry, without scheme. Required when Bentloy is deployed.
     server: ""
