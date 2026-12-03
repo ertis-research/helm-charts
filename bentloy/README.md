@@ -1,6 +1,6 @@
 # bentloy
 
-![Version: 0.0.1](https://img.shields.io/badge/Version-0.0.1-informational?style=flat-square) ![AppVersion: 0.0.1](https://img.shields.io/badge/AppVersion-0.0.1-informational?style=flat-square)
+![Version: 0.0.2](https://img.shields.io/badge/Version-0.0.2-informational?style=flat-square) ![AppVersion: 0.0.1](https://img.shields.io/badge/AppVersion-0.0.1-informational?style=flat-square)
 
 This chart deploys [Bentloy](https://github.com/ertis-research/bentloy), an API gateway and model-serving stack for Kubernetes built on [MLflow](https://mlflow.org) and [BentoML](https://www.bentoml.com). Bentloy serves the models registered in MLflow through a single gateway API (`/predict`, `/list_models`, `/deploy_model`...). Each model runs in its own model service (one Deployment and Service per model), and the container images are built asynchronously inside the cluster by a [Kaniko](https://github.com/GoogleContainerTools/kaniko) build pipeline and pushed to a container registry.
 
@@ -160,7 +160,7 @@ The documentation of every value of the bundled MLflow can be found in the [erti
 | `deploy.autoDeployEnabled` | bool | `true` | Enable the automatic build and deployment of models (`POST /deploy_model`). `false` disables the endpoint. |
 | `deploy.buildTimeoutSec` | int | `1800` | Maximum time in seconds to wait for a model image build Job to finish. |
 | `deploy.rolloutTimeoutSec` | int | `300` | Maximum time in seconds to wait for a model Deployment to become ready. |
-| `externalMlflow.trackingUri` | string | `""` | Tracking URI of an external MLflow server (e.g. the MLflow of a kMLOps release), as `http://<service>:<port>`. Required when `mlflow.enabled` is `false`; ignored otherwise. |
+| `externalMlflow.trackingUri` | string | `""` | Tracking URI of an external MLflow server (e.g. the MLflow of a kMLOps release), as `http://<service>:<port>`. Required when `mlflow.enabled` is `false`; ignored otherwise. Rendered with `tpl`, so a parent chart can build it from the release context, e.g. `http://{{ .Release.Name }}-mlflow:5000`. |
 | `mlflow.enabled` | bool | `true` | Deploy the bundled MLflow server (`<release>-mlflow`). The gateway uses its in-cluster Service as tracking URI. If `false`, set `externalMlflow.trackingUri`. |
 | `mlflow.*` | object | | Any other value of the [ertis/mlflow](https://github.com/ertis-research/helm-charts/tree/main/mlflow) chart can be set under the `mlflow` key; see its README. |
 | `serviceAccount.create` | bool | `true` | Create a dedicated ServiceAccount for the gateway. It must be bound to the Role created when `rbac.create` is `true`. |

@@ -1,6 +1,6 @@
 # kmlops
 
-![Version: 0.0.1](https://img.shields.io/badge/Version-0.0.1-informational?style=flat-square) ![AppVersion: 0.0.1](https://img.shields.io/badge/AppVersion-0.0.1-informational?style=flat-square)
+![Version: 0.0.2](https://img.shields.io/badge/Version-0.0.2-informational?style=flat-square) ![AppVersion: 0.0.1](https://img.shields.io/badge/AppVersion-0.0.1-informational?style=flat-square)
 
 This chart deploys [kMLOps](https://github.com/ertis-research/kmlops) (Kubernetes MLOps), a lightweight MLOps service that turns a Kubernetes cluster into a model training platform. Users upload a CSV dataset and describe the model in a declarative [Ludwig](https://ludwig.ai) configuration through a REST API. kMLOps stores the dataset in MinIO, runs the training as an isolated Kubernetes Job, and records metrics, parameters, artifacts and model versions in [MLflow](https://mlflow.org). It also exposes a single API to list, inspect and delete experiments and runs of the whole MLflow tracking server.
 
@@ -175,11 +175,11 @@ The documentation of every value of the dependencies can be found in their chart
 | `persistence.accessModes` | list | `["ReadWriteOnce"]` | Access modes of the created PVC. |
 | `persistence.size` | string | `"1Gi"` | Requested size of the created PVC. |
 | `bucketName` | string | `"kmlops"` | MinIO bucket where kMLOps stores the uploaded datasets. kMLOps creates it at start-up if it does not exist. |
-| `externalMinio.endpoint` | string | `""` | Endpoint (`host:port`, without scheme) of an external MinIO or S3-compatible server. Required when `minio.enabled` is `false`; ignored otherwise. |
-| `externalMinio.secure` | bool | `true` | Use HTTPS to connect to the external MinIO server. |
+| `externalMinio.endpoint` | string | `""` | Endpoint (`host:port`, without scheme) of an external MinIO or S3-compatible server. Required when `minio.enabled` is `false`; ignored otherwise. Rendered with `tpl`. |
+| `externalMinio.secure` | bool | `true` | Use HTTPS to connect to the external MinIO server: `true` for HTTPS, `false` for plain HTTP. Rendered with `tpl`. |
 | `externalMinio.accessKey` | string | `""` | Access key of the external MinIO server. Stored in a Secret created by this chart. Ignored when `externalMinio.existingSecret` is set. |
 | `externalMinio.secretKey` | string | `""` | Secret key of the external MinIO server. Stored in a Secret created by this chart. Ignored when `externalMinio.existingSecret` is set. |
-| `externalMinio.existingSecret` | string | `""` | Name of an existing Secret containing the external MinIO credentials. Takes precedence over `accessKey`/`secretKey`. |
+| `externalMinio.existingSecret` | string | `""` | Name of an existing Secret containing the external MinIO credentials. Takes precedence over `accessKey`/`secretKey`. Rendered with `tpl`. |
 | `externalMinio.existingSecretAccessKeyKey` | string | `"access-key"` | Key of `externalMinio.existingSecret` holding the access key. |
 | `externalMinio.existingSecretSecretKeyKey` | string | `"secret-key"` | Key of `externalMinio.existingSecret` holding the secret key. |
 | `externalPostgresql.host` | string | `""` | Hostname of an external PostgreSQL server. Required when `database.backend` is `postgres` and `postgres.enabled` is `false`. |
@@ -189,7 +189,7 @@ The documentation of every value of the dependencies can be found in their chart
 | `externalPostgresql.password` | string | `""` | PostgreSQL password. Stored in a Secret created by this chart. Ignored when `externalPostgresql.existingSecret` is set. |
 | `externalPostgresql.existingSecret` | string | `""` | Name of an existing Secret containing the PostgreSQL password. Takes precedence over `externalPostgresql.password`. |
 | `externalPostgresql.existingSecretPasswordKey` | string | `"password"` | Key of `externalPostgresql.existingSecret` holding the password. |
-| `externalMlflow.trackingUri` | string | `""` | Tracking URI of an external MLflow server (e.g. `http://<host>:<port>`). Used only when `mlflow.enabled` is `false`. If empty and the bundled MLflow is disabled, kMLOps runs without MLflow and only tracks its own trainings. The server must accept artifact uploads from the training pods (proxied artifact storage, `--serve-artifacts`), because the training Jobs only receive the tracking URI. |
+| `externalMlflow.trackingUri` | string | `""` | Tracking URI of an external MLflow server (e.g. `http://<host>:<port>`). Used only when `mlflow.enabled` is `false`. If empty and the bundled MLflow is disabled, kMLOps runs without MLflow and only tracks its own trainings. The server must accept artifact uploads from the training pods (proxied artifact storage, `--serve-artifacts`), because the training Jobs only receive the tracking URI. Rendered with `tpl`, so a parent chart can build it from the release context, e.g. `http://{{ .Release.Name }}-mlflow:5000`. |
 | `mlflow.enabled` | bool | `true` | Deploy the bundled MLflow server (`<release>-mlflow`, ertis/mlflow chart). kMLOps and the training Jobs use its in-cluster Service as tracking URI. If `false`, set `externalMlflow.trackingUri` (or leave it empty to run without MLflow). |
 | `mlflow.artifacts.backend` | string | `"s3"` | Where MLflow stores the run artifacts and models. `s3` uses the object storage configured in `mlflow.artifacts.s3` (by default the bundled MinIO); `local` stores them on the MLflow volume (increase `mlflow.persistence.size` accordingly). |
 | `mlflow.artifacts.s3.endpoint` | string | `"http://{{ .Release.Name }}-minio:9000"` | URL (with scheme) of the object storage used by MLflow, rendered with `tpl`. The default is the bundled MinIO; set it when `minio.enabled` is `false`. |

@@ -85,7 +85,8 @@ deploy:
 
 externalMlflow:
   # -- Tracking URI of an external MLflow server (e.g. the MLflow of a kMLOps release), as `http://<service>:<port>`.
-  # Required when `mlflow.enabled` is `false`; ignored otherwise.
+  # Required when `mlflow.enabled` is `false`; ignored otherwise. Rendered with `tpl`, so a parent chart can build it
+  # from the release context, e.g. `http://{{ .Release.Name }}-mlflow:5000`.
   trackingUri: ""
 
 # Bundled MLflow tracking server and model registry, deployed with the ertis/mlflow subchart and named `<release>-mlflow`

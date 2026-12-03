@@ -146,7 +146,7 @@ MinIO endpoint (host:port, without scheme).
 {{- if .Values.minio.enabled -}}
 {{- printf "%s:%v" (include "kmlops.minio.fullname" .) (dig "service" "port" 9000 .Values.minio) -}}
 {{- else -}}
-{{- required "externalMinio.endpoint is required when minio.enabled is false" .Values.externalMinio.endpoint -}}
+{{- required "externalMinio.endpoint is required when minio.enabled is false" (tpl .Values.externalMinio.endpoint .) -}}
 {{- end -}}
 {{- end }}
 
@@ -157,7 +157,7 @@ Whether kMLOps connects to MinIO over HTTPS.
 {{- if .Values.minio.enabled -}}
 false
 {{- else -}}
-{{- .Values.externalMinio.secure | toString -}}
+{{- tpl (toString .Values.externalMinio.secure) . -}}
 {{- end -}}
 {{- end }}
 
@@ -168,7 +168,7 @@ Secret name and keys holding the MinIO access and secret keys.
 {{- if .Values.minio.enabled -}}
 {{- dig "auth" "existingSecret" "" .Values.minio | default (include "kmlops.minio.fullname" .) -}}
 {{- else if .Values.externalMinio.existingSecret -}}
-{{- .Values.externalMinio.existingSecret -}}
+{{- tpl .Values.externalMinio.existingSecret . -}}
 {{- else -}}
 {{- include "kmlops.secretName" . -}}
 {{- end -}}
@@ -277,7 +277,7 @@ MLflow tracking URI (empty when MLflow is not used).
 {{- if .Values.mlflow.enabled -}}
 {{- printf "http://%s:%v" (include "kmlops.mlflow.fullname" .) (dig "service" "port" 5000 .Values.mlflow) -}}
 {{- else -}}
-{{- .Values.externalMlflow.trackingUri -}}
+{{- tpl .Values.externalMlflow.trackingUri . -}}
 {{- end -}}
 {{- end }}
 

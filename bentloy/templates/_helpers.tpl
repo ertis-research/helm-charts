@@ -136,7 +136,7 @@ MLflow tracking URI: the bundled MLflow Service, or externalMlflow.trackingUri w
 {{- if .Values.mlflow.enabled -}}
 {{- printf "http://%s:%v" (include "bentloy.mlflow.fullname" .) (dig "service" "port" 5000 .Values.mlflow) -}}
 {{- else -}}
-{{- required "externalMlflow.trackingUri is required when mlflow.enabled is false" .Values.externalMlflow.trackingUri -}}
+{{- required "externalMlflow.trackingUri is required when mlflow.enabled is false" (tpl .Values.externalMlflow.trackingUri .) -}}
 {{- end -}}
 {{- end }}
 

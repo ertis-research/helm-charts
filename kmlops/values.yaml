@@ -183,9 +183,9 @@ bucketName: kmlops
 
 externalMinio:
   # -- Endpoint (`host:port`, without scheme) of an external MinIO or S3-compatible server.
-  # Required when `minio.enabled` is `false`; ignored otherwise.
+  # Required when `minio.enabled` is `false`; ignored otherwise. Rendered with `tpl`.
   endpoint: ""
-  # -- Use HTTPS to connect to the external MinIO server.
+  # -- Use HTTPS to connect to the external MinIO server: `true` for HTTPS, `false` for plain HTTP. Rendered with `tpl`.
   secure: true
   # -- Access key of the external MinIO server. Stored in a Secret created by this chart.
   # Ignored when `externalMinio.existingSecret` is set.
@@ -194,6 +194,7 @@ externalMinio:
   # Ignored when `externalMinio.existingSecret` is set.
   secretKey: ""
   # -- Name of an existing Secret containing the external MinIO credentials. Takes precedence over `accessKey`/`secretKey`.
+  # Rendered with `tpl`.
   existingSecret: ""
   # -- Key of `externalMinio.existingSecret` holding the access key.
   existingSecretAccessKeyKey: access-key
@@ -220,7 +221,8 @@ externalMlflow:
   # -- Tracking URI of an external MLflow server (e.g. `http://<host>:<port>`). Used only when `mlflow.enabled` is `false`.
   # If empty and the bundled MLflow is disabled, kMLOps runs without MLflow and only tracks its own trainings.
   # The server must accept artifact uploads from the training pods (proxied artifact storage, `--serve-artifacts`),
-  # because the training Jobs only receive the tracking URI.
+  # because the training Jobs only receive the tracking URI. Rendered with `tpl`, so a parent chart can build it
+  # from the release context, e.g. `http://{{ .Release.Name }}-mlflow:5000`.
   trackingUri: ""
 
 # Bundled MLflow tracking server and model registry, deployed with the ertis/mlflow subchart and named `<release>-mlflow`.
