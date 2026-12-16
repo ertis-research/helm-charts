@@ -42,13 +42,13 @@ spec:
               containerPort: 8000
           env:
             - name: KUBERNETES_NAMESPACE
-              value: {{ .Release.Namespace | quote }}
+              value: {{ include "opentwinsv2.mlWorkloadNamespace" . | quote }}
             - name: KAFKA_BROKERS
               value: {{ include "opentwinsv2.kafkaBrokers" . | quote }}
             - name: THINGS_SERVICE_URL
-              value: "http://{{ include "opentwinsv2.fullname" . }}-things:{{ .Values.opentwinsv2.things.service.port }}"
+              value: "http://{{ include "opentwinsv2.mlServiceHost" (dict "name" (printf "%s-things" (include "opentwinsv2.fullname" .)) "context" .) }}:{{ .Values.opentwinsv2.things.service.port }}"
             - name: BENTLOY_SERVICE_URL
-              value: "http://{{ include "bentloy.gatewayName" .Subcharts.bentloy }}:{{ .Values.bentloy.service.port }}"
+              value: "http://{{ include "opentwinsv2.mlServiceHost" (dict "name" (include "bentloy.gatewayName" .Subcharts.bentloy) "context" .) }}:{{ .Values.bentloy.service.port }}"
             - name: WORKER_IMAGE
               value: "{{ $pipelines.worker.image.repository }}:{{ $pipelines.worker.image.tag }}"
             - name: DB_BACKEND

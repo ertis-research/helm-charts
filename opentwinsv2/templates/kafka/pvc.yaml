@@ -6,6 +6,10 @@ metadata:
   labels:
     {{- include "opentwinsv2.labels" . | nindent 4 }}
     app.kubernetes.io/component: kafka
+  {{- if .Values.opentwinsv2.apacheKafka.persistence.retain }}
+  annotations:
+    helm.sh/resource-policy: keep
+  {{- end }}
 spec:
   accessModes:
     - ReadWriteOnce

@@ -6,7 +6,7 @@ type: application
 # This is the chart version. This version number should be incremented each time you make changes
 # to the chart and its templates, including the app version.
 # Versions are expected to follow Semantic Versioning (https://semver.org/)
-version: 0.0.6
+version: 0.0.7
 appVersion: "0.0.1"
 
 dependencies:
@@ -74,7 +74,7 @@ dependencies:
     tags:
       - dapr-dashboard
   - name: mlflow
-    version: 0.0.1
+    version: 0.0.2
     repository: "https://ertis-research.github.io/helm-charts/"
     condition: mlflow.enabled
     tags:
@@ -86,13 +86,13 @@ dependencies:
     tags:
       - machineLearning
   - name: kmlops
-    version: 0.0.3
+    version: 0.0.4
     repository: "https://ertis-research.github.io/helm-charts/"
     condition: kmlops.enabled
     tags:
       - machineLearning
   - name: bentloy
-    version: 0.0.2
+    version: 0.0.3
     repository: "https://ertis-research.github.io/helm-charts/"
     condition: bentloy.enabled
     tags:

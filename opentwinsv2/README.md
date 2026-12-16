@@ -149,7 +149,7 @@ The machine learning components are not installed by default. Set `tags.machineL
 | Bentloy | Serves the models registered in MLflow | MLflow, which gives it the model files |
 | [Inference pipelines](https://github.com/ertis-research/opentwinsv2-inference-pipelines) | Runs models on a schedule with data from things | Bentloy, Things service, Kafka and PostgreSQL |
 
-They all share the same MLflow and MinIO, and run in the release namespace. Bentloy requires a container registry where it can push the model images:
+They all share the same MLflow and MinIO, and run in the release namespace (the workloads they create can run in [another one](#running-the-machine-learning-workloads-in-another-namespace)). Bentloy requires a container registry where it can push the model images:
 
 ```yaml
 tags:
@@ -177,6 +177,14 @@ bentloy:
 To skip a single component, set `<component>.enabled` to `false`, for example `bentloy.enabled: false`.
 
 kMLOps and the inference pipelines store their data in the same PostgreSQL server as OpenTwins (TimescaleDB, bundled or external). The chart creates a separate database and user for each one. With an external server, the configured user must be able to create databases and users; otherwise, create them beforehand and set `opentwinsv2.machineLearningDatabase.create: false` and `opentwinsv2.machineLearningDatabase.password`.
+
+The bundled MinIO credentials are stored in the Secret `<release>-minio` (keys `root-user` and `root-password`), which this chart creates from `minio.auth.rootUser` and `minio.auth.rootPassword`. MinIO, MLflow and kMLOps read it. The default password is `password`: change it before using the platform. The stored data can be opened only with the credentials it was created with, so keep the same password when you reinstall over a kept volume.
+
+```yaml
+minio:
+  auth:
+    rootPassword: <password>
+```
 
 MLflow and MinIO can be replaced independently by external services, by disabling the bundled one and setting its address once:
 
@@ -230,6 +238,26 @@ bentloy:
 
 The node ports must be free in the cluster. Leave them empty to let Kubernetes assign them. The internal ports (`service.port`) of MLflow and MinIO must not be changed.
 
+##### Running the machine learning workloads in another namespace
+
+By default, everything runs in the release namespace. The workloads that the components create at runtime can run in a different one, shared by all of them: the training Jobs of kMLOps, the model Deployments and Services and the build and deletion Jobs of Bentloy, and the CronJobs and Jobs of the inference pipelines. The components themselves (MLflow, MinIO, kMLOps, Bentloy and the inference pipelines API) stay in the release namespace.
+
+```yaml
+global:
+  opentwinsv2:
+    machineLearning:
+      workloadNamespace: <workloads-namespace>
+```
+
+Requirements:
+
+- The namespace must already exist (`kubectl create namespace <workloads-namespace>`). The chart does not create it.
+- The user installing the chart must be allowed to create Roles, RoleBindings and Secrets in it. The chart creates there the Roles and RoleBindings of kMLOps, Bentloy and the inference pipelines (their ServiceAccounts stay in the release namespace), the Secret `<release>-minio` with the MinIO credentials (or the equivalent Secret for an external MinIO given with `accessKey` and `secretKey`), and the registry Secret generated for Bentloy.
+- Secrets you provide yourself are not copied: with `global.opentwinsv2.machineLearning.externalMinio.existingSecret` or `bentloy.registry.existingSecret`, a Secret with the same name and keys must also exist in the workloads namespace.
+- The workloads reach MLflow and MinIO through their fully qualified names (`<release>-mlflow.<release namespace>.svc`), and the inference pipelines reach the Things service and Bentloy the same way. External MLflow, MinIO and Kafka addresses must be reachable from the workloads namespace.
+- The workers of the inference pipelines use the default ServiceAccount of the workloads namespace and no image pull secrets, so their image (`opentwinsv2.inferencePipelines.worker.image`) must be public or pullable by that ServiceAccount.
+- Changing it does not move existing workloads, which stay in the previous namespace and must be removed manually.
+
 > [!IMPORTANT]
 > - MLflow has no authentication, so do not expose it publicly.
 > - Switching to an external service does not migrate the stored data.
@@ -241,12 +269,20 @@ The node ports must be free in the cluster. Leave them empty to let Kubernetes a
 | Key | Type | Default | Description |
 |---|---|---|---|
 | `tags.machineLearning` | bool | `false` | Deploy MLflow, MinIO, kMLOps, Bentloy and the inference pipelines. |
+| `global.opentwinsv2.machineLearning.workloadNamespace` | string | `""` | Namespace where the training Jobs, model Deployments and Services, build Jobs and inference pipeline CronJobs run. Empty uses the release namespace. It must already exist. |
+| `minio.auth.rootUser` | string | `"admin"` | MinIO root user, also used as access key by MLflow and kMLOps. |
+| `minio.auth.rootPassword` | string | `"password"` | MinIO root password, also used as secret key by MLflow and kMLOps. Required; change it. |
+| `minio.auth.existingSecret` | string | `"{{ .Release.Name }}-minio"` | Secret with the MinIO credentials, created by this chart. Do not change it. |
+| `minio.auth.existingSecretUserKey` | string | `"root-user"` | Key of the Secret with the user. Do not change it. |
+| `minio.auth.existingSecretPasswordKey` | string | `"root-password"` | Key of the Secret with the password. Do not change it. |
+| `kmlops.workloadNamespace` | string | `'{{ include "opentwinsv2.mlWorkloadNamespace" . }}'` | Namespace of the training Jobs. Follows the global value; do not change it here. |
+| `bentloy.workloadNamespace` | string | `'{{ include "opentwinsv2.mlWorkloadNamespace" . }}'` | Namespace of the models and build Jobs. Follows the global value; do not change it here. |
 | `global.opentwinsv2.machineLearning.externalMlflow.trackingUri` | string | `""` | Tracking URI of an external MLflow. Requires `mlflow.enabled: false`. |
 | `global.opentwinsv2.machineLearning.externalMinio.endpoint` | string | `""` | Endpoint (`host:port`) of an external MinIO. Requires `minio.enabled: false`. |
 | `global.opentwinsv2.machineLearning.externalMinio.secure` | bool | `false` | Use HTTPS (`true`) or plain HTTP (`false`). |
 | `global.opentwinsv2.machineLearning.externalMinio.accessKey` | string | `""` | Access key. Ignored if `existingSecret` is set. |
 | `global.opentwinsv2.machineLearning.externalMinio.secretKey` | string | `""` | Secret key. Ignored if `existingSecret` is set. |
-| `global.opentwinsv2.machineLearning.externalMinio.existingSecret` | string | `""` | Existing Secret with the keys `root-user` and `root-password`. |
+| `global.opentwinsv2.machineLearning.externalMinio.existingSecret` | string | `""` | Existing Secret with the keys `root-user` and `root-password`. With `workloadNamespace`, it must also exist there. |
 | `opentwinsv2.machineLearningDatabase.create` | bool | `true` | Create the databases and users of kMLOps and the inference pipelines. |
 | `opentwinsv2.machineLearningDatabase.password` | string | `""` | Password of both users. Empty generates a random one. |
 | `kmlops.database.backend` | string | `"postgres"` | Training store: `postgres` (OpenTwins server) or `sqlite` (file on a volume). |
@@ -263,7 +299,7 @@ The node ports must be free in the cluster. Leave them empty to let Kubernetes a
 | `bentloy.registry.namespace` | string | `""` | Path prefix inside the registry. |
 | `bentloy.registry.username` | string | `""` | Registry user. Ignored if `existingSecret` is set. |
 | `bentloy.registry.password` | string | `""` | Registry password or token. Ignored if `existingSecret` is set. |
-| `bentloy.registry.existingSecret` | string | `""` | Existing registry Secret of type `kubernetes.io/dockerconfigjson`. |
+| `bentloy.registry.existingSecret` | string | `""` | Existing registry Secret of type `kubernetes.io/dockerconfigjson`. With `workloadNamespace`, it must also exist there. |
 | `mlflow.service.type` | string | `"ClusterIP"` | Service type: `ClusterIP` (internal), `NodePort` (every node) or `LoadBalancer` (external load balancer). |
 | `mlflow.service.nodePort` | int | `""` | Node port. Empty lets Kubernetes assign one. |
 | `mlflow.extraAllowedHosts` | list | `[]` | Additional `Host` headers accepted by MLflow. |
@@ -277,29 +313,140 @@ The node ports must be free in the cluster. Leave them empty to let Kubernetes a
 
 ### Accessing the platform
 
-By default, the following services are exposed outside the cluster as `NodePort` services:
+By default, only **Grafana** is exposed outside the cluster, as a `NodePort` service. Every other component (orchestration, Mosquitto, Kafka UI, Ratel, Dapr Dashboard, databases and Redpanda) uses `ClusterIP` and is only reachable from inside the cluster.
 
-- **Orchestration**: the platform's entry point.
-- **Mosquitto**: the MQTT broker that receives data from devices.
-- **Kafka UI** and **Ratel** (Dgraph UI): web interfaces for inspecting the platform's data.
-- **Dapr Dashboard**: web interface for inspecting Dapr (only when `dapr-dashboard.enabled` is `true`).
+Grafana is created with the default credentials `admin` / `admin`.
 
-Their node ports are assigned by Kubernetes, so several releases can coexist in the same cluster. Every other component (databases, Redpanda, Grafana) uses `ClusterIP` and is only reachable from inside the cluster.
+> [!WARNING]
+> The default Grafana password is insecure. Change it in production with `grafana.adminPassword`, or better, with an existing Secret (`grafana.admin.existingSecret`). With persistence enabled, changing the password after the first start does not change the one stored in the Grafana database.
 
-To find the assigned node ports:
+The node port is assigned by Kubernetes, so several releases can coexist in the same cluster. To find it:
 
 ```bash
-kubectl get svc -n opentwinsv2 opentwinsv2-dev-orchestration opentwinsv2-dev-mosquitto opentwinsv2-dev-kafka-ui opentwinsv2-dev-dgraph-ratel
+kubectl get svc -n opentwinsv2 opentwinsv2-dev-grafana -o jsonpath='{.spec.ports[0].nodePort}'
+```
+
+Then open `http://<node-ip>:<node-port>`. To fix the node port, set `grafana.service.nodePort`.
+
+To open the `ClusterIP` services temporarily from your computer, use `kubectl port-forward`:
+
+```bash
+kubectl port-forward -n opentwinsv2 svc/opentwinsv2-dev-orchestration 8080:80
+kubectl port-forward -n opentwinsv2 svc/opentwinsv2-dev-mosquitto 1883:1883
+kubectl port-forward -n opentwinsv2 svc/opentwinsv2-dev-kafka-ui 8081:80
+kubectl port-forward -n opentwinsv2 svc/opentwinsv2-dev-dgraph-ratel 8083:80
 
 # Only if the bundled Dapr Dashboard is enabled
-kubectl get svc -n opentwinsv2 dapr-dashboard
+kubectl port-forward -n opentwinsv2 svc/dapr-dashboard 8082:8080
 ```
 
-To fix a specific node port, set `opentwinsv2.orchestration.service.nodePort` or `mosquitto.service.mosquitto.ports.mqtt.nodePort`. Make sure no other Service in the cluster already uses it. To open an internal UI temporarily, use `kubectl port-forward`, for example:
+Devices and clients outside the cluster need the orchestration service and Mosquitto to be reachable, so expose them with `NodePort`, `LoadBalancer` or an Ingress. To expose any service on every node, set its type to `NodePort`:
+
+```yaml
+opentwinsv2:
+  orchestration:
+    service:
+      type: NodePort
+      nodePort: 30080 # Optional. Empty lets Kubernetes assign one
+mosquitto:
+  service:
+    mosquitto:
+      type: NodePort
+      ports:
+        mqtt:
+          nodePort: 30883 # Optional. Empty lets Kubernetes assign one
+kafka-ui:
+  service:
+    type: NodePort
+dgraph:
+  ratel:
+    service:
+      type: NodePort
+dapr-dashboard:
+  serviceType: NodePort
+```
+
+The node ports must be free in the cluster. Check the assigned ports with `kubectl get svc -n opentwinsv2`.
+
+#### Grafana
+
+Grafana is configured out of the box with:
+
+- The [Unity panel](https://github.com/ertis-research/grafana-panel-unity) plugin (`ertis-unity-panel`, version `1.0.0`) preinstalled at startup. It is unsigned, so `grafana.grafana.ini.plugins.allow_loading_unsigned_plugins` allows it.
+- Persistence enabled (`1Gi`), so dashboards, data sources and users survive restarts.
+- The OpenTwins v2 app plugin (`ertis-opentwinsv2-app`) is not configured yet.
+
+To install more plugins, add entries to `grafana.plugins`. Because Helm replaces lists, the list must include the Unity panel entry too. A plugin from the Grafana catalog is written as `<id>` or `<id>@<version>`, and a plugin from a ZIP archive as `<id>@<version>@<url>`. Unsigned plugins must also be listed in `allow_loading_unsigned_plugins` (comma-separated):
+
+```yaml
+grafana:
+  plugins:
+    - ertis-unity-panel@1.0.0@https://github.com/ertis-research/grafana-panel-unity/releases/download/1.0.0/ertis-unity-panel.zip
+    - <plugin-id>@<version>@<archive-url>
+  grafana.ini:
+    plugins:
+      allow_loading_unsigned_plugins: ertis-unity-panel,<plugin-id>
+```
+
+#### Storage
+
+The stateful components request these volumes by default:
+
+| Component | Default size | Key |
+|---|---|---|
+| Dgraph Alpha | `10Gi` | `dgraph.alpha.persistence.size` |
+| Dgraph Zero | `2Gi` | `dgraph.zero.persistence.size` |
+| Redpanda | `10Gi` | `redpanda.storage.persistentVolume.size` |
+| Grafana | `1Gi` | `grafana.persistence.size` |
+| Mosquitto | `1Gi` | `mosquitto.persistence.data.size` |
+| Apache Kafka (only with provider `kafka`) | `8Gi` | `opentwinsv2.apacheKafka.persistence.size` |
+| Dapr Scheduler (only with `dapr.enabled`) | `16Gi` × 3 replicas | `dapr.dapr_scheduler.cluster.storageSize` |
+
+The Dapr Scheduler size must be decided before the first installation: the Dapr chart keeps the size of the existing claims on upgrades. If they fill up, the Scheduler fails and the actor reminders of the OpenTwins services stop working.
+
+With the machine learning components (`tags.machineLearning: true`), MinIO requests `8Gi` (`minio.persistence.size`) and MLflow `1Gi` (`mlflow.persistence.size`).
+
+`helm uninstall` keeps the claims of Dgraph, Redpanda, TimescaleDB, Redis and the Dapr Scheduler, which are created by StatefulSets, and those of Grafana, MinIO and MLflow, which carry the `helm.sh/resource-policy: keep` annotation (`grafana.persistence.annotations`, `minio.persistence.annotations` and `mlflow.persistence.annotations`). A new installation with the same release name and namespace reuses them. The Mosquitto and Apache Kafka claims are deleted with the release unless you set `mosquitto.persistence.data.retain` or `opentwinsv2.apacheKafka.persistence.retain` to `true` (they are commented out in `values.yaml`). To remove kept data, delete the claims manually after uninstalling:
 
 ```bash
-kubectl port-forward -n opentwinsv2 svc/opentwinsv2-dev-grafana 3000:80
+kubectl get pvc -n opentwinsv2
+kubectl delete pvc -n opentwinsv2 <claim>
 ```
+
+> [!NOTE]
+> Use the same `minio.auth.rootPassword` in a new installation to open the kept MinIO data with the same credentials.
+
+The values that control access, Grafana and storage are:
+
+| Key | Type | Default | Description |
+|---|---|---|---|
+| `opentwinsv2.orchestration.service.type` | string | `"ClusterIP"` | Service type: `ClusterIP` (internal), `NodePort` (every node) or `LoadBalancer` (external load balancer). |
+| `kafka-ui.service.type` | string | `"ClusterIP"` | Service type of Kafka UI. |
+| `dgraph.ratel.service.type` | string | `"ClusterIP"` | Service type of Ratel. |
+| `dapr-dashboard.serviceType` | string | `"ClusterIP"` | Service type of Dapr Dashboard. |
+| `mosquitto.service.mosquitto.type` | string | `"ClusterIP"` | Service type of Mosquitto. |
+| `grafana.service.type` | string | `"NodePort"` | Service type of Grafana: `NodePort`, `ClusterIP` or `LoadBalancer`. |
+| `grafana.service.nodePort` | string | `""` | Node port of Grafana. Empty lets Kubernetes assign one. |
+| `grafana.adminUser` | string | `"admin"` | Grafana administrator name. |
+| `grafana.adminPassword` | string | `"admin"` | Grafana administrator password. Change it in production. |
+| `grafana.plugins` | list | Unity panel `1.0.0` | Plugins installed at startup (`<id>@<version>@<url>` for ZIP archives). |
+| `grafana.grafana.ini.plugins.allow_loading_unsigned_plugins` | string | `"ertis-unity-panel"` | Comma-separated ids of unsigned plugins allowed to load. |
+| `grafana.persistence.enabled` | bool | `true` | Store the Grafana data in a PersistentVolumeClaim. |
+| `grafana.persistence.size` | string | `"1Gi"` | Size of the Grafana claim. |
+| `grafana.persistence.annotations` | object | `{helm.sh/resource-policy: keep}` | Annotations of the Grafana claim. The default keeps it on uninstall. |
+| `dgraph.alpha.persistence.enabled` | bool | `true` | Store the Dgraph Alpha data in a persistent volume. |
+| `dgraph.alpha.persistence.size` | string | `"10Gi"` | Size of the Dgraph Alpha claim. |
+| `dgraph.zero.persistence.size` | string | `"2Gi"` | Size of the Dgraph Zero claim. |
+| `redpanda.storage.persistentVolume.size` | string | `"10Gi"` | Size of the claim of each Redpanda broker. |
+| `dapr.dapr_scheduler.cluster.storageSize` | string | `"16Gi"` | Size of the claim of each of the 3 Dapr Scheduler replicas. Set it before the first installation. |
+| `mosquitto.persistence.data.retain` | bool | unset (commented) | Set to `true` to keep the Mosquitto claim on uninstall. Unset deletes it with the release. |
+| `opentwinsv2.apacheKafka.persistence.retain` | bool | unset (commented) | Set to `true` to keep the Apache Kafka claim on uninstall. Unset deletes it with the release. |
+| `minio.persistence.enabled` | bool | `true` | Store the MinIO data in a PersistentVolumeClaim. |
+| `minio.persistence.size` | string | `"8Gi"` | Size of the MinIO claim. |
+| `minio.persistence.annotations` | object | `{helm.sh/resource-policy: keep}` | Annotations of the MinIO claim. The default keeps it on uninstall. |
+| `mlflow.persistence.enabled` | bool | `true` | Store the MLflow database in a PersistentVolumeClaim. |
+| `mlflow.persistence.size` | string | `"1Gi"` | Size of the MLflow claim. |
+| `mlflow.persistence.annotations` | object | `{helm.sh/resource-policy: keep}` | Annotations of the MLflow claim. The default keeps it on uninstall. |
 
 ### Uninstallation
 
@@ -309,7 +456,7 @@ To completely remove the deployment and all its associated Kubernetes resources:
 helm uninstall opentwinsv2-dev -n opentwinsv2
 ```
 > [!NOTE]
-> PVCs created by stateful applications are not deleted by Helm to prevent accidental data loss. You will need to delete these manually if you want a completely clean slate.
+> The persistent volume claims are kept to prevent accidental data loss (see [Storage](#storage)). Delete them manually if you want a completely clean slate.
 
 ## 🛠️ Configuration
 
@@ -342,10 +489,10 @@ This chart is a composite of several open-source subcharts. Components marked as
 | Dapr | `dapr` | 1.18.4 | [Link](https://artifacthub.io/packages/helm/dapr/dapr/1.18.4) | Essential |
 | Kafka UI | `kafka-ui` | 1.6.5 | [Link](https://artifacthub.io/packages/helm/kafka-ui/kafka-ui/1.6.5) | Optional |
 | Dapr Dashboard | `dapr-dashboard` | ~0.15.0 | [Link](https://artifacthub.io/packages/helm/dapr/dapr-dashboard/0.15.0) | Optional |
-| MLflow | `mlflow` | 0.0.1 | [Link](https://github.com/ertis-research/helm-charts/tree/main/mlflow) | Optional (machine learning) |
+| MLflow | `mlflow` | 0.0.2 | [Link](https://github.com/ertis-research/helm-charts/tree/main/mlflow) | Optional (machine learning) |
 | MinIO | `minio` | ~0.14.0 | [Link](https://artifacthub.io/packages/helm/cloudpirates-minio/minio) | Optional (machine learning) |
-| kMLOps | `kmlops` | 0.0.3 | [Link](https://github.com/ertis-research/helm-charts/tree/main/kmlops) | Optional (machine learning) |
-| Bentloy | `bentloy` | 0.0.2 | [Link](https://github.com/ertis-research/helm-charts/tree/main/bentloy) | Optional (machine learning) |
+| kMLOps | `kmlops` | 0.0.4 | [Link](https://github.com/ertis-research/helm-charts/tree/main/kmlops) | Optional (machine learning) |
+| Bentloy | `bentloy` | 0.0.3 | [Link](https://github.com/ertis-research/helm-charts/tree/main/bentloy) | Optional (machine learning) |
  
 **Optional components:** `kafka-ui` and `dapr-dashboard` are observability UIs and are **not required** for the platform to run. Disable them via `kafka-ui.enabled: false` and `dapr-dashboard.enabled: false` if you don't need them. The machine learning components are installed only with `tags.machineLearning: true` (see [Machine learning components](#machine-learning-components)).
  

@@ -23,6 +23,17 @@ global:
     # -- Machine learning services shared by MLflow, kMLOps and Bentloy. Used only with the machine learning components
     # (see `tags.machineLearning`).
     machineLearning:
+      # -- Namespace where the machine learning workloads run: the training Jobs created by kMLOps, the model Deployments and
+      # Services and the build and deletion Jobs created by Bentloy, and the CronJobs and Jobs created by the inference pipelines API.
+      # Empty uses the release namespace. The components themselves (MLflow, MinIO, kMLOps, Bentloy and the API) stay in the
+      # release namespace. The namespace must already exist (the chart does not create it), and the user installing the chart must be
+      # allowed to create Roles, RoleBindings and Secrets in it. The chart creates there the Roles and RoleBindings of the
+      # workloads and the Secrets with the MinIO credentials (and the registry credentials generated for Bentloy), and
+      # the workloads reach MLflow and MinIO through their fully qualified names. Secrets you provide with `externalMinio.existingSecret` or
+      # `bentloy.registry.existingSecret` must also exist there. The workers of the inference pipelines use the default
+      # ServiceAccount of that namespace and no image pull secrets, so their image must be public or pullable by it.
+      # Changing it does not move existing workloads.
+      workloadNamespace: ""
       # -- External MLflow, used instead of the bundled one. Requires `mlflow.enabled: false`.
       externalMlflow:
         # -- Tracking URI (`http://<host>:<port>`). Leave empty to use the bundled MLflow. The server must be reachable from the
@@ -40,7 +51,8 @@ global:
         # -- Secret key, stored in a Secret created by this chart. Ignored if `existingSecret` is set. Do not commit it.
         secretKey: ""
         # -- Existing Secret in the release namespace with the credentials in the keys `root-user` (access key) and
-        # `root-password` (secret key). It is recommended over `accessKey` and `secretKey`.
+        # `root-password` (secret key). It is recommended over `accessKey` and `secretKey`. If `workloadNamespace` is set,
+        # a Secret with the same name and keys must also exist there.
         existingSecret: ""
 
 # -- OpenTwins services and the settings they share.
@@ -61,8 +73,11 @@ opentwinsv2:
     # -- Storage for the Kafka data.
     persistence:
       # -- Store the data in a PersistentVolumeClaim. If `false`, data is lost when the pod is removed.
-      # The claim is deleted when the release is uninstalled.
       enabled: true
+      # -- Keep the claim when the release is uninstalled (`helm.sh/resource-policy: keep`). `true` keeps the data, and a
+      # new installation with the same release name and namespace reuses it; delete the claim manually to remove the data.
+      # `false` or unset deletes the claim, and its data, with the release (default). Uncomment to keep it:
+      # retain: true
       # -- Storage class of the claim. Leave empty to use the default one of the cluster.
       storageClass: ""
       # -- Size of the claim.
@@ -323,11 +338,15 @@ opentwinsv2:
 
     # -- Kubernetes Service of the orchestration service.
     service:
-      # -- Kubernetes Service type for the orchestration service, the external entry point of the platform.
-      # `NodePort` exposes it on every node using `service.nodePort`, `LoadBalancer` requests an external
-      # load balancer from the cloud provider (on k3s ServiceLB it binds `service.port` on the nodes),
-      # and `ClusterIP` keeps it reachable only inside the cluster (for example, behind an Ingress).
-      type: NodePort
+      # -- Kubernetes Service type for the orchestration service, the entry point of the platform.
+      # `ClusterIP` keeps it reachable only inside the cluster (use `kubectl port-forward` or an Ingress to reach it),
+      # `NodePort` exposes it on every node using `service.nodePort`, and `LoadBalancer` requests an external
+      # load balancer from the cloud provider (on k3s ServiceLB it binds `service.port` on the nodes).
+      # Clients outside the cluster need `NodePort`, `LoadBalancer` or an Ingress.
+      # To expose it on every node, set:
+      # type: NodePort
+      # (and optionally `nodePort` below to fix the node port).
+      type: ClusterIP
       # -- Port exposed by the Service.
       port: 80
       # -- Container port the Service forwards traffic to. Keep `8080`: Dapr always uses that port to reach the service.
@@ -360,7 +379,8 @@ opentwinsv2:
 
   # -- Inference pipelines service, which runs Bentloy models on a schedule with data from things and publishes the results
   # to Kafka. `enabled` is left unset on purpose: the service is deployed together with Bentloy. Set `enabled` to `false` to
-  # skip it. The API has no authentication, so do not expose it publicly. The pipelines run in the release namespace.
+  # skip it. The API has no authentication, so do not expose it publicly. The pipelines run in the release namespace unless
+  # `global.opentwinsv2.machineLearning.workloadNamespace` is set.
   inferencePipelines:
     # -- Number of pods. Values greater than `1` use more resources.
     replicaCount: 1
@@ -379,7 +399,8 @@ opentwinsv2:
     worker:
       # -- Container image of the worker.
       image:
-        # -- Image repository. It must be public or pullable by the default ServiceAccount of the release namespace.
+        # -- Image repository. It must be public or pullable by the default ServiceAccount of the namespace where the workers run
+        # (the release namespace, or `global.opentwinsv2.machineLearning.workloadNamespace`). Workers have no image pull secrets.
         repository: docker.ertis.uma.es/opentwinsv2-release/opentwinsv2-inference-pipelines-worker
         # -- Image tag. Keep it compatible with the API image.
         tag: "0.0.1"
@@ -474,6 +495,12 @@ redpanda:
       # -- Anti-affinity type. `soft` prefers different nodes but allows sharing one, `hard` requires a different node per broker,
       # and `custom` uses the rules in `redpanda.statefulset.podAntiAffinity.custom`.
       type: soft
+  # -- Storage of Redpanda.
+  storage:
+    # -- Persistent volume of each broker.
+    persistentVolume:
+      # -- Size of the claim of each broker.
+      size: 10Gi
   # -- Kernel tuning for Redpanda.
   tuning:
     # -- Tune the node kernel for better performance. Enabling it creates a privileged container.
@@ -500,9 +527,12 @@ kafka-ui:
   # -- Kubernetes Service of Kafka UI.
   service:
     # -- Kubernetes Service type for Kafka UI.
-    # `NodePort` exposes it on every node using a port assigned by Kubernetes (set `kafka-ui.service.nodePort` to fix one),
-    # `ClusterIP` keeps it internal (use `kubectl port-forward` to open it), and `LoadBalancer` requests an external load balancer.
-    type: NodePort
+    # `ClusterIP` keeps it internal (use `kubectl port-forward` to open it), `NodePort` exposes it on every node
+    # using a port assigned by Kubernetes (set `kafka-ui.service.nodePort` to fix one), and `LoadBalancer` requests an external load balancer.
+    # To expose it on every node, set:
+    # type: NodePort
+    # nodePort: 30081
+    type: ClusterIP
   # -- Kafka UI application configuration.
   yamlApplicationConfig:
     # -- Kafka settings of Kafka UI.
@@ -556,11 +586,15 @@ mosquitto:
     mosquitto:
       # -- Workload the Service points to. It must match a key of `mosquitto.controllers`.
       controller: mosquitto
-      # -- Kubernetes Service type for the MQTT broker, which receives data from external devices.
-      # `NodePort` exposes it on every node (the node port is assigned by Kubernetes unless
-      # `mosquitto.service.mosquitto.ports.mqtt.nodePort` is set), `LoadBalancer` requests an external
-      # load balancer (on k3s ServiceLB it binds port 1883 on the nodes), and `ClusterIP` keeps it internal.
-      type: NodePort
+      # -- Kubernetes Service type for the MQTT broker.
+      # `ClusterIP` keeps it internal, `NodePort` exposes it on every node (the node port is assigned by Kubernetes unless
+      # `mosquitto.service.mosquitto.ports.mqtt.nodePort` is set), and `LoadBalancer` requests an external
+      # load balancer (on k3s ServiceLB it binds port 1883 on the nodes).
+      # Devices outside the cluster need `NodePort`, `LoadBalancer` or an Ingress to send data to it.
+      # To expose it on every node, set:
+      # type: NodePort
+      # and, to fix the node port, `ports.mqtt.nodePort` below.
+      type: ClusterIP
       # -- Ports of the Service.
       ports:
         # -- MQTT port. Set `nodePort` here to fix the node port.
@@ -579,6 +613,10 @@ mosquitto:
       accessMode: ReadWriteOnce
       # -- Size of the claim.
       size: 1Gi
+      # -- Keep the claim when the release is uninstalled (`helm.sh/resource-policy: keep`). `true` keeps the stored messages,
+      # and a new installation with the same release name and namespace reuses them; delete the claim manually to remove them.
+      # `false` or unset deletes the claim with the release (default). Uncomment to keep it:
+      # retain: true
       # -- Where the volume is mounted in the containers.
       globalMounts:
         # -- Mount path. It must match `persistence_location` in the Mosquitto configuration.
@@ -611,6 +649,10 @@ dgraph:
       # -- Kubernetes Service type for Dgraph Zero. `ClusterIP` keeps it internal;
       # `NodePort` or `LoadBalancer` expose it outside the cluster.
       type: ClusterIP
+    # -- Storage of Dgraph Zero.
+    persistence:
+      # -- Size of the claim.
+      size: 2Gi
   # -- Dgraph Alpha, which stores the data and answers queries.
   alpha:
     # -- Access control lists of Dgraph.
@@ -623,20 +665,26 @@ dgraph:
       enabled: false
     # -- Configuration files of Dgraph Alpha.
     configFile:
-      # -- Dgraph Alpha configuration. `whitelist` lists the IP ranges allowed to run administrative operations.
-      # The default covers private networks; narrow it to the ranges of your cluster if possible.
+      # -- Dgraph Alpha configuration. `whitelist` lists the IP ranges (comma-separated CIDR blocks; IPv6 must use the
+      # compressed `::` form) allowed to run administrative operations, such as schema changes. The default `0.0.0.0/0,::/0`
+      # allows every IPv4 and IPv6 address, so it works in any cluster without configuration (pod networks differ between
+      # distributions and cloud providers). Dgraph Alpha is only reachable inside the cluster (`ClusterIP`), and loopback,
+      # used by `kubectl port-forward`, is always allowed by Dgraph. If Alpha is exposed outside the cluster, narrow it to
+      # the pod network of your cluster, because ACLs are disabled and anyone allowed could change or drop the data.
       config.yaml: |
         security:
-          whitelist: 10.0.0.0/8,172.0.0.0/8,192.168.0.0/16
+          whitelist: 0.0.0.0/0,::/0
     # -- Kubernetes Service of Dgraph Alpha.
     service:
       # -- Kubernetes Service type for Dgraph Alpha. `ClusterIP` keeps it internal;
       # `NodePort` or `LoadBalancer` expose it outside the cluster.
       type: ClusterIP
     # -- Storage of Dgraph Alpha.
-    persistentVolume:
+    persistence:
       # -- Store the data in a persistent volume. If `false`, the digital twins are lost when the pod is removed.
       enabled: true
+      # -- Size of the claim.
+      size: 10Gi
   # -- Ratel, an optional web interface for Dgraph.
   ratel:
     # -- Deploy Ratel. The platform works without it.
@@ -644,9 +692,11 @@ dgraph:
     # -- Kubernetes Service of Ratel.
     service:
       # -- Kubernetes Service type for the Ratel UI.
-      # `NodePort` exposes it on every node using a port assigned by Kubernetes,
-      # `ClusterIP` keeps it internal (use `kubectl port-forward` to open it), and `LoadBalancer` requests an external load balancer.
-      type: NodePort
+      # `ClusterIP` keeps it internal (use `kubectl port-forward` to open it), `NodePort` exposes it on every node
+      # using a port assigned by Kubernetes, and `LoadBalancer` requests an external load balancer.
+      # To expose it on every node, set:
+      # type: NodePort
+      type: ClusterIP
 
 # -- Redis, which stores the state of the things. Any other value of the Redis chart can also be set here.
 redis:
@@ -681,20 +731,76 @@ timescaledb:
 dapr:
   # -- Deploy the Dapr control plane. Set to `false` if the cluster already has Dapr, because only one is allowed per cluster.
   enabled: true
+  # -- Dapr Scheduler, which stores the actor reminders used by the OpenTwins services, and the jobs, in an embedded etcd.
+  dapr_scheduler:
+    # -- Storage of the Scheduler.
+    cluster:
+      # -- Size of the claim of each Scheduler replica. The Scheduler always runs 3 replicas, so the default reserves 3 x 16Gi.
+      # `16Gi` is the Dapr default. Decide it before the first installation: the Dapr chart keeps the size of the existing
+      # claims on upgrades, and enlarging them requires recreating the Scheduler. If the claims fill up, the Scheduler fails
+      # with `database space exceeded` and the actor reminders stop working, so do not reduce it much.
+      storageSize: 16Gi
 
 # -- Dapr Dashboard, an optional web interface for Dapr.
 dapr-dashboard:
   # -- Deploy Dapr Dashboard. Its cluster-wide resources have fixed names, so only one release per cluster can deploy it.
   enabled: true
   # -- Kubernetes Service type for the Dapr Dashboard.
-  # `NodePort` exposes it on every node using a port assigned by Kubernetes,
-  # `ClusterIP` keeps it internal (use `kubectl port-forward` to open it), and `LoadBalancer` requests an external load balancer.
-  serviceType: NodePort
+  # `ClusterIP` keeps it internal (use `kubectl port-forward` to open it), `NodePort` exposes it on every node
+  # using a port assigned by Kubernetes, and `LoadBalancer` requests an external load balancer.
+  # To expose it on every node, set:
+  # serviceType: NodePort
+  serviceType: ClusterIP
 
 # -- Grafana, which displays the data of the platform. Any other value of the Grafana chart can also be set here.
 grafana:
   # -- Deploy Grafana.
   enabled: true
+  # -- Kubernetes Service of Grafana.
+  service:
+    # -- Kubernetes Service type for Grafana, the only component exposed outside the cluster by default.
+    # `NodePort` exposes it on every node using `service.nodePort`, `ClusterIP` keeps it internal
+    # (use `kubectl port-forward` or an Ingress), and `LoadBalancer` requests an external load balancer.
+    type: NodePort
+    # -- Node port used only when `service.type` is `NodePort`. Leave empty to let Kubernetes assign a free port.
+    # Setting a fixed port (30000-32767 by default) makes the address predictable but may collide with other services.
+    nodePort: ""
+  # -- Name of the Grafana administrator. It is applied when Grafana creates its database for the first time.
+  adminUser: admin
+  # -- Password of the Grafana administrator. The default `admin` is insecure: change it in production, and
+  # prefer an existing Secret (`grafana.admin.existingSecret`) to writing the password here. Do not commit real passwords.
+  # With persistence enabled, changing it after the first start does not change the password stored in the database;
+  # reset it from Grafana or delete the claim.
+  adminPassword: admin
+  # -- Grafana plugins installed at startup, as a list of entries. A plugin from the Grafana catalog is written as `<id>` or
+  # `<id>@<version>`, and a plugin from a ZIP archive as `<id>@<version>@<url>`. Unsigned plugins must also be listed in
+  # `grafana.grafana.ini.plugins.allow_loading_unsigned_plugins`. Changing the list takes effect on the next Grafana restart.
+  plugins:
+    # Unity panel, which displays Unity builds of the digital twins (public release of ertis-research/grafana-panel-unity).
+    - ertis-unity-panel@1.0.0@https://github.com/ertis-research/grafana-panel-unity/releases/download/1.0.0/ertis-unity-panel.zip
+    # The OpenTwins v2 app plugin (`ertis-opentwinsv2-app`) is not configured yet. When it is available, add its entry here
+    # as `ertis-opentwinsv2-app@<version>@<archive-url>` and, if it is unsigned, add its id to `allow_loading_unsigned_plugins`.
+  # -- Contents of `grafana.ini`. It is merged with the defaults of the Grafana chart, which keep
+  # `plugins.preinstall_auto_update` disabled.
+  grafana.ini:
+    # -- Plugin settings.
+    plugins:
+      # -- Comma-separated ids of the unsigned plugins that Grafana may load. Loading unsigned code is a security risk:
+      # list only plugins you trust. Add the id of every unsigned plugin installed with `plugins`.
+      allow_loading_unsigned_plugins: ertis-unity-panel
+  # -- Storage of Grafana.
+  persistence:
+    # -- Store the Grafana data (dashboards, data sources, users) in a PersistentVolumeClaim. If `false`, it is lost
+    # when the pod restarts.
+    enabled: true
+    # -- Size of the claim.
+    size: 1Gi
+    # -- Annotations of the claim.
+    annotations:
+      # -- Keep the claim when the release is uninstalled, so the dashboards are not lost. A new installation with the same
+      # release name and namespace reuses it; delete the claim manually to remove the data. Remove this annotation to delete
+      # the claim with the release.
+      helm.sh/resource-policy: keep
   # -- Kubernetes permissions of Grafana.
   rbac:
     # -- Scope of the Grafana RBAC permissions.
@@ -738,16 +844,41 @@ mlflow:
   # -- Additional `Host` headers accepted by MLflow, such as `<node>:<nodePort>`. Requests with other hosts are rejected with
   # HTTP 403. The in-cluster names, `localhost` and the Ingress hosts are always accepted.
   extraAllowedHosts: []
+  # -- Storage of MLflow: its SQLite database (experiments, runs and registered models) and, when `artifacts.backend` is
+  # `local`, the artifacts. The claim is kept when the release is uninstalled (see `annotations`).
+  persistence:
+    # -- Store the data in a PersistentVolumeClaim. If `false`, an `emptyDir` is used and all experiments, runs and
+    # registered models are lost when the pod restarts.
+    enabled: true
+    # -- Size of the claim. Increase it when `artifacts.backend` is `local`, because the models are stored there.
+    size: 1Gi
+    # -- Annotations of the claim.
+    annotations:
+      # -- Keep the claim when the release is uninstalled, so the experiments, runs and registered models are not lost. A new
+      # installation with the same release name and namespace reuses it; delete the claim manually to remove the data.
+      # Remove this annotation to delete the claim with the release.
+      helm.sh/resource-policy: keep
 
 # -- MinIO, the object storage of MLflow and kMLOps. Any other value of the MinIO chart can also be set here, except its name,
-# its Service port and `auth.existingSecret`, which must not change.
+# its Service port and the `auth` settings that point to the credentials Secret (`existingSecret` and the key names), which
+# must not change.
 minio:
-  # -- Credentials of MinIO, stored in a Secret created by the MinIO chart.
+  # -- Credentials of MinIO. This chart creates the Secret `<release>-minio` from `rootUser` and `rootPassword` (also in
+  # the workload namespace, if `global.opentwinsv2.machineLearning.workloadNamespace` is set) and MinIO, MLflow and kMLOps read it.
   auth:
-    # -- Root user.
+    # -- Root user. It is also the access key used by MLflow and kMLOps.
     rootUser: admin
-    # -- Root password. Leave empty to generate a random one, which is kept across upgrades. Do not commit it.
-    rootPassword: ""
+    # -- Root password. Required: the chart fails if it is empty. The default is insecure, so change it before using the platform.
+    # The stored data can be opened only with the credentials it was created with, so keep the same password when
+    # reinstalling over a kept volume. It is also the secret key used by MLflow and kMLOps. Do not commit real passwords.
+    rootPassword: "password"
+    # -- Secret with the MinIO credentials, rendered with `tpl`. Do not change it (rendering fails otherwise): it is the Secret created by this chart,
+    # and MLflow and kMLOps read it by that name. With it set, the MinIO chart creates no Secret of its own.
+    existingSecret: '{{ .Release.Name }}-minio'
+    # -- Key of the Secret that contains the user. Do not change it.
+    existingSecretUserKey: root-user
+    # -- Key of the Secret that contains the password. Do not change it.
+    existingSecretPasswordKey: root-password
   # -- Kubernetes Service of MinIO.
   service:
     # -- Kubernetes Service type. `ClusterIP` exposes it only inside the cluster, `NodePort` also exposes it on every node,
@@ -759,6 +890,18 @@ minio:
       api: ""
       # -- Node port of the web console. Leave empty to let Kubernetes assign one.
       console: ""
+  # -- Storage of MinIO, which holds the datasets of kMLOps and, with `mlflow.artifacts.backend: s3`, the MLflow artifacts.
+  persistence:
+    # -- Store the data in a PersistentVolumeClaim. If `false`, the data is lost when the pod is removed.
+    enabled: true
+    # -- Size of the claim.
+    size: 8Gi
+    # -- Annotations of the claim.
+    annotations:
+      # -- Keep the claim when the release is uninstalled. A new installation with the same release name and namespace reuses
+      # it; delete the claim manually to remove the data. Remove this annotation to delete the claim with the release.
+      # Use the same `auth.rootPassword` in the new installation to open the kept data.
+      helm.sh/resource-policy: keep
 
 # -- kMLOps, which trains models. Any other value of the ertis/kmlops chart can also be set here.
 kmlops:
@@ -811,6 +954,9 @@ kmlops:
   externalMlflow:
     # -- Tracking URI. The default follows the global settings.
     trackingUri: '{{ include "opentwinsv2.mlflowTrackingUri" . }}'
+  # -- Namespace where kMLOps creates the training Jobs, rendered with `tpl`. The default follows
+  # `global.opentwinsv2.machineLearning.workloadNamespace` (the release namespace if empty). Do not change it here: set the global value.
+  workloadNamespace: '{{ include "opentwinsv2.mlWorkloadNamespace" . }}'
   # -- Kubernetes Service of kMLOps.
   service:
     # -- Kubernetes Service type. `ClusterIP` exposes it only inside the cluster, `NodePort` also exposes it on every node,
@@ -843,7 +989,12 @@ bentloy:
     password: ""
     # -- Existing Secret of type `kubernetes.io/dockerconfigjson` in the release namespace.
     # It is recommended over `username` and `password`.
+    # If `global.opentwinsv2.machineLearning.workloadNamespace` is set, a Secret with the same name must also exist there.
     existingSecret: ""
+  # -- Namespace where Bentloy creates the model Deployments and Services and the build and deletion Jobs, rendered with `tpl`.
+  # The default follows `global.opentwinsv2.machineLearning.workloadNamespace` (the release namespace if empty). Do not change it
+  # here: set the global value.
+  workloadNamespace: '{{ include "opentwinsv2.mlWorkloadNamespace" . }}'
   # -- Kubernetes Service of the Bentloy gateway.
   service:
     # -- Kubernetes Service type. `ClusterIP` exposes it only inside the cluster, `NodePort` also exposes it on every node,

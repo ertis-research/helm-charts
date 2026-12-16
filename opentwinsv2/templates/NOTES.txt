@@ -16,11 +16,60 @@ Your Helm release has been successfully deployed.
 {{- $minio := include "opentwinsv2.mlEnabled" (dict "name" "minio" "context" .) }}
 {{- $kmlops := include "opentwinsv2.mlEnabled" (dict "name" "kmlops" "context" .) }}
 {{- $bentloy := include "opentwinsv2.mlEnabled" (dict "name" "bentloy" "context" .) }}
+
+Accessing the platform:
+{{- if .Values.grafana.enabled }}
+
+  Grafana (type {{ .Values.grafana.service.type }}):
+{{- if eq .Values.grafana.service.type "NodePort" }}
+    export NODE_PORT=$(kubectl get svc -n {{ $ns }} {{ .Release.Name }}-grafana -o jsonpath='{.spec.ports[0].nodePort}')
+    Open http://<node-ip>:$NODE_PORT in your browser.
+{{- else }}
+    kubectl port-forward -n {{ $ns }} svc/{{ .Release.Name }}-grafana 3000:80
+    Open http://localhost:3000 in your browser.
+{{- end }}
+    User: {{ .Values.grafana.adminUser }}
+{{- if eq (toString .Values.grafana.adminPassword) "admin" }}
+    WARNING: the default password is "admin". Change it before using the platform in production.
+{{- end }}
+{{- end }}
+
+Other services are ClusterIP by default. Open them from your computer with:
+  kubectl port-forward -n {{ $ns }} svc/{{ include "opentwinsv2.fullname" . }}-orchestration 8080:{{ .Values.opentwinsv2.orchestration.service.port }}
+{{- if .Values.mosquitto.enabled }}
+  kubectl port-forward -n {{ $ns }} svc/{{ .Release.Name }}-mosquitto 1883:{{ .Values.mosquitto.service.mosquitto.ports.mqtt.port }}
+{{- end }}
+{{- if index .Values "kafka-ui" "enabled" }}
+  kubectl port-forward -n {{ $ns }} svc/{{ .Release.Name }}-kafka-ui 8081:80
+{{- end }}
+{{- if and .Values.dgraph.enabled .Values.dgraph.ratel.enabled }}
+  kubectl port-forward -n {{ $ns }} svc/{{ .Release.Name }}-dgraph-ratel 8083:80
+{{- end }}
+{{- if index .Values "dapr-dashboard" "enabled" }}
+  kubectl port-forward -n {{ $ns }} svc/dapr-dashboard 8082:8080
+{{- end }}
+
+Orchestration, Mosquitto, Kafka UI, Ratel and Dapr Dashboard can be exposed on every node by setting their Service type to NodePort (see the README of the chart). Devices outside the cluster need this, a LoadBalancer or an Ingress to reach Mosquitto and the orchestration service.
 {{- if or $mlflow $minio $kmlops $bentloy }}
 
 Machine learning components:
   MLflow: {{ include "opentwinsv2.mlflowTrackingUri" . }}{{ if not $mlflow }} (external){{ end }}
   MinIO: {{ include "opentwinsv2.minioUrl" . }}{{ if not $minio }} (external){{ end }}
+
+{{- if include "opentwinsv2.mlCrossNamespace" . }}
+
+Machine learning workloads (training Jobs, models and inference pipelines) run in the namespace "{{ include "opentwinsv2.mlWorkloadNamespace" . }}", while the components stay in "{{ $ns }}". Check that:
+  - the namespace "{{ include "opentwinsv2.mlWorkloadNamespace" . }}" already exists (the chart does not create it);
+{{- if not $minio }}
+  - the MinIO credentials Secret "{{ include "opentwinsv2.minioSecretName" . }}" exists there, with the keys root-user and root-password, if it is not created from externalMinio.accessKey and secretKey;
+{{- end }}
+{{- if $bentloy }}
+  - bentloy.registry.existingSecret, if used, also exists there;
+{{- end }}
+{{- if include "opentwinsv2.inferencePipelinesEnabled" . }}
+  - the inference pipelines worker image is public or pullable by the default ServiceAccount of that namespace.
+{{- end }}
+{{- end }}
 
 Open the deployed ones from your computer with:
 {{- if $mlflow }}

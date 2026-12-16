@@ -28,15 +28,15 @@ dependencies:
   version: 0.15.0
 - name: mlflow
   repository: https://ertis-research.github.io/helm-charts/
-  version: 0.0.1
+  version: 0.0.2
 - name: minio
   repository: oci://registry-1.docker.io/cloudpirates
   version: 0.14.0
 - name: kmlops
   repository: https://ertis-research.github.io/helm-charts/
-  version: 0.0.3
+  version: 0.0.4
 - name: bentloy
   repository: https://ertis-research.github.io/helm-charts/
-  version: 0.0.2
-digest: sha256:9d3f209bb3622fef66de3d24d285fc5ab0e5e06bcea6b8dcdd49fa09b673a14e
-generated: "2026-12-03T14:30:53.0604676+02:00"
+  version: 0.0.3
+digest: sha256:37695d8b9cf7bed038cad35b68bac5e8737633795fab1c4d5c97c6b5da6d08e5
+generated: "2026-12-16T13:25:16.3126442+02:00"

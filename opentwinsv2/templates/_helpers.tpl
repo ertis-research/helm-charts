@@ -224,17 +224,45 @@ from them, so they must only rely on global values and release data.
 */}}
 
 {{/*
+Namespace where the machine learning workloads (training Jobs, model Deployments and inference pipelines) run:
+the configured one or the release namespace.
+*/}}
+{{- define "opentwinsv2.mlWorkloadNamespace" -}}
+{{- .Values.global.opentwinsv2.machineLearning.workloadNamespace | default .Release.Namespace }}
+{{- end }}
+
+{{/*
+Whether the machine learning workloads run in a namespace other than the release one. Empty means no.
+*/}}
+{{- define "opentwinsv2.mlCrossNamespace" -}}
+{{- if ne (include "opentwinsv2.mlWorkloadNamespace" .) .Release.Namespace }}true{{ end }}
+{{- end }}
+
+{{/*
+Host name used to reach a Service of the release from the machine learning workloads. It includes the namespace
+only when the workloads run in another namespace, because short names do not resolve from there.
+Usage: {{ include "opentwinsv2.mlServiceHost" (dict "name" "<service name>" "context" .) }}
+*/}}
+{{- define "opentwinsv2.mlServiceHost" -}}
+{{- if include "opentwinsv2.mlCrossNamespace" .context }}
+{{- printf "%s.%s.svc" .name .context.Release.Namespace }}
+{{- else }}
+{{- .name }}
+{{- end }}
+{{- end }}
+
+{{/*
 Tracking URI of MLflow: external if configured, bundled otherwise.
 */}}
 {{- define "opentwinsv2.mlflowTrackingUri" -}}
-{{- .Values.global.opentwinsv2.machineLearning.externalMlflow.trackingUri | default (printf "http://%s-mlflow:5000" .Release.Name) }}
+{{- .Values.global.opentwinsv2.machineLearning.externalMlflow.trackingUri | default (printf "http://%s:5000" (include "opentwinsv2.mlServiceHost" (dict "name" (printf "%s-mlflow" .Release.Name) "context" .))) }}
 {{- end }}
 
 {{/*
 MinIO endpoint (host:port, without scheme): external if configured, bundled otherwise.
 */}}
 {{- define "opentwinsv2.minioEndpoint" -}}
-{{- .Values.global.opentwinsv2.machineLearning.externalMinio.endpoint | default (printf "%s-minio:9000" .Release.Name) }}
+{{- .Values.global.opentwinsv2.machineLearning.externalMinio.endpoint | default (printf "%s:9000" (include "opentwinsv2.mlServiceHost" (dict "name" (printf "%s-minio" .Release.Name) "context" .))) }}
 {{- end }}
 
 {{/*
@@ -423,8 +451,15 @@ Fail with a clear message when the machine learning settings are inconsistent.
 {{- if or .Values.minio.nameOverride .Values.minio.fullnameOverride (ne (int .Values.minio.service.port) 9000) }}
 {{- fail "Do not set minio.nameOverride, minio.fullnameOverride or minio.service.port: kMLOps and MLflow reach MinIO at <release>-minio:9000" }}
 {{- end }}
-{{- if .Values.minio.auth.existingSecret }}
-{{- fail "minio.auth.existingSecret is not supported: use minio.auth.rootPassword, or leave it empty to generate a password" }}
+{{- if not .Values.minio.auth.rootPassword }}
+{{- fail "Set minio.auth.rootPassword: the bundled MinIO needs a root password" }}
+{{- end }}
+{{- if not .Values.minio.auth.rootUser }}
+{{- fail "Set minio.auth.rootUser: the bundled MinIO needs a root user" }}
+{{- end }}
+{{- $minioSecret := printf "%s-minio" .Release.Name }}
+{{- if or (ne (tpl (toString .Values.minio.auth.existingSecret) .) $minioSecret) (ne .Values.minio.auth.existingSecretUserKey "root-user") (ne .Values.minio.auth.existingSecretPasswordKey "root-password") }}
+{{- fail (printf "Do not change minio.auth.existingSecret, existingSecretUserKey or existingSecretPasswordKey: MinIO must use the Secret '%s' (keys root-user and root-password) created by this chart, which MLflow and kMLOps also read. Set the credentials with minio.auth.rootUser and minio.auth.rootPassword" $minioSecret) }}
 {{- end }}
 {{- end }}
 {{- end }}
