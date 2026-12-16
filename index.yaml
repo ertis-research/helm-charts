@@ -2907,6 +2907,105 @@ entries:
   opentwinsv2:
   - apiVersion: v2
     appVersion: 0.0.1
+    created: "2026-12-16T16:11:51.863232503Z"
+    dependencies:
+    - condition: grafana.enabled
+      name: grafana
+      repository: https://grafana-community.github.io/helm-charts
+      tags:
+      - grafana
+      - essencial
+      version: 13.2.4
+    - alias: mosquitto
+      condition: mosquitto.enabled
+      name: app-template
+      repository: https://bjw-s-labs.github.io/helm-charts/
+      tags:
+      - mosquitto
+      - essencial
+      version: ~5.1.0
+    - alias: redpanda
+      condition: redpanda.enabled
+      name: redpanda
+      repository: https://charts.redpanda.com
+      tags:
+      - redpanda
+      - essencial
+      version: 26.2.3
+    - condition: dgraph.enabled
+      name: dgraph
+      repository: https://charts.dgraph.io
+      tags:
+      - dgraph
+      - essencial
+      version: ~24.1.4
+    - condition: redis.enabled
+      name: redis
+      repository: oci://registry-1.docker.io/cloudpirates
+      tags:
+      - redis
+      - essencial
+      version: ~0.34.32
+    - condition: timescaledb.enabled
+      name: timescaledb
+      repository: oci://registry-1.docker.io/cloudpirates
+      tags:
+      - timescaledb
+      - essencial
+      version: 0.13.10
+    - condition: dapr.enabled
+      name: dapr
+      repository: https://dapr.github.io/helm-charts/
+      tags:
+      - dapr
+      - essencial
+      version: 1.18.4
+    - condition: kafka-ui.enabled
+      name: kafka-ui
+      repository: https://kafbat.github.io/helm-charts
+      tags:
+      - kafka-ui
+      version: 1.6.5
+    - condition: dapr-dashboard.enabled
+      name: dapr-dashboard
+      repository: https://dapr.github.io/helm-charts/
+      tags:
+      - dapr-dashboard
+      version: ~0.15.0
+    - condition: mlflow.enabled
+      name: mlflow
+      repository: https://ertis-research.github.io/helm-charts/
+      tags:
+      - machineLearning
+      version: 0.0.2
+    - condition: minio.enabled
+      name: minio
+      repository: oci://registry-1.docker.io/cloudpirates
+      tags:
+      - machineLearning
+      version: ~0.14.0
+    - condition: kmlops.enabled
+      name: kmlops
+      repository: https://ertis-research.github.io/helm-charts/
+      tags:
+      - machineLearning
+      version: 0.0.4
+    - condition: bentloy.enabled
+      name: bentloy
+      repository: https://ertis-research.github.io/helm-charts/
+      tags:
+      - machineLearning
+      version: 0.0.3
+    description: Scalable open-source platform for next-gen composite digital twins
+      built on knowledge graphs and Web of Things standard.
+    digest: 6148f449dfbdac5c36a6fa487995e1d52770b47c143339ce6af8eef6341c967c
+    name: opentwinsv2
+    type: application
+    urls:
+    - https://github.com/ertis-research/helm-charts/releases/download/opentwinsv2-0.0.7/opentwinsv2-0.0.7.tgz
+    version: 0.0.7
+  - apiVersion: v2
+    appVersion: 0.0.1
     created: "2026-12-03T12:39:02.620248026Z"
     dependencies:
     - condition: grafana.enabled
@@ -3379,4 +3478,4 @@ entries:
     urls:
     - https://github.com/ertis-research/helm-charts/releases/download/opentwinsv2-0.0.1/opentwinsv2-0.0.1.tgz
     version: 0.0.1
-generated: "2026-12-16T11:22:41.604011278Z"
+generated: "2026-12-16T16:11:51.863292555Z"
