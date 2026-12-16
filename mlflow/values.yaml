@@ -143,6 +143,11 @@ persistence:
     - ReadWriteOnce
   # -- Requested size of the created PVC. Increase it when `artifacts.backend` is `local`, since models are stored there.
   size: 1Gi
+  # -- Annotations added to the created PVC. Ignored when `persistence.existingClaim` is set.
+  # Example: `{helm.sh/resource-policy: keep}` makes Helm keep the claim (and the experiments, runs and registered models
+  # stored in it) when the release is uninstalled; a new installation with the same release name and namespace reuses it.
+  # The kept claim must then be deleted manually if it is no longer needed.
+  annotations: {}
 
 # -- CPU and memory requests and limits of the MLflow container (also applied to the bucket initialization container).
 # Example: `{requests: {cpu: 100m, memory: 512Mi}, limits: {memory: 2Gi}}`.

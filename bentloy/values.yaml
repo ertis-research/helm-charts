@@ -47,7 +47,20 @@ registry:
   # -- Name of an existing Secret of type `kubernetes.io/dockerconfigjson` with push permissions. Rendered with `tpl`.
   # When set, `registry.username` and `registry.password` are ignored and this chart does not create a Secret.
   # The Secret is used to pull the gateway image, by Kaniko to push the model images and by the image deletion Jobs.
+  # When `workloadNamespace` is another namespace, a Secret with this name must also exist there (the model Deployments and Kaniko use it).
   existingSecret: ""
+
+# -- Namespace where the gateway creates the model Deployments and Services and the Kaniko build and image deletion Jobs
+# (`K8S_NAMESPACE`). Rendered with `tpl`. Leave empty to use the release namespace. The gateway and the bundled MLflow always
+# stay in the release namespace.
+# Requirements when it is set to another namespace:
+# the namespace must already exist (the chart does not create it); the user installing the chart must be allowed to create
+# the Role, RoleBinding and Secret in it; `registry.existingSecret`, if used, must also exist in that namespace with the same name
+# (otherwise the chart generates the registry Secret in both namespaces); and the MLflow tracking URI must be reachable from it.
+# With the bundled MLflow the chart uses its `<service>.<release namespace>.svc` address, and when `models.urlTemplate` is empty it sets
+# `MODEL_URL_TEMPLATE` to `http://{service_name}.<workload namespace>.svc:3000` so the gateway can reach the model Services.
+# Models created before changing it stay in the previous namespace and must be removed manually.
+workloadNamespace: ""
 
 kaniko:
   # -- Kaniko executor image repository used by the build Jobs created by the gateway.
@@ -70,7 +83,8 @@ models:
   # These resources are created at runtime and are not removed when the release is uninstalled.
   servicePrefix: bentloy-model
   # -- Template of the URL the gateway uses to reach a model Service, with the `{service_name}` placeholder.
-  # Leave `null` (or empty) to keep the application default `http://{service_name}:3000`.
+  # Leave `null` (or empty) to keep the application default `http://{service_name}:3000`, or, when `workloadNamespace`
+  # is set to another namespace, `http://{service_name}.<workload namespace>.svc:3000`.
   urlTemplate: null
   # -- Extra Python package index used when installing the model dependencies in the image build.
   # `null` keeps the application default (the PyTorch CPU wheel index), `""` disables the extra index
@@ -112,8 +126,9 @@ serviceAccount:
   name: ""
 
 rbac:
-  # -- Create a Role and RoleBinding in the release namespace with the minimal permissions the gateway needs to build and
-  # deploy the models: manage Services, Deployments and Jobs, and read pods and their logs. If `false`, the ServiceAccount
+  # -- Create a Role and RoleBinding with the minimal permissions the gateway needs to build and
+  # deploy the models: manage Services, Deployments and Jobs, and read pods and their logs. They are created in the namespace of the
+  # model workloads (`workloadNamespace`, the release namespace if empty); the RoleBinding subject stays the ServiceAccount of the release namespace. If `false`, the ServiceAccount
   # must already have equivalent permissions (see `templates/role.yaml`).
   create: true
 

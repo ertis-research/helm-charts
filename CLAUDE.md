@@ -47,6 +47,7 @@ These rules are mandatory. Some existing charts do not comply yet; that does **n
 ### 5. Never invent dependency versions
 - Never guess or make up the version of an external chart dependency (or a container image tag).
 - If the exact version is not already known from the repository or provided by the user, **stop and ask the user**, who will verify it manually on [Artifact Hub](https://artifacthub.io/). State the dependency name and repository so it can be checked.
+- **Never write dependency values from memory.** Before setting, documenting or overriding any value of a dependency, check it against the exact version pinned in the chart (`Chart.lock`): run `helm show values <chart-dir>/charts/<dependency>-<version>.tgz` (or `helm show values <repo>/<chart> --version <version>` if the archive is not present). When the effect of a key is unclear, extract the archive and read the templates that use it. Keys, defaults and formats change between versions, and a misspelled or obsolete key is silently ignored by Helm.
 
 ### 6. Every value must be documented
 - Every key in `values.yaml` must have a comment directly above it explaining:

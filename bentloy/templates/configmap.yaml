@@ -5,7 +5,7 @@ metadata:
   labels:
     {{- include "bentloy.labels" . | nindent 4 }}
 data:
-  K8S_NAMESPACE: {{ .Release.Namespace | quote }}
+  K8S_NAMESPACE: {{ include "bentloy.workloadNamespace" . | quote }}
   MLFLOW_TRACKING_URI: {{ include "bentloy.mlflow.trackingUri" . | quote }}
   REGISTRY_SERVER: {{ .Values.registry.server | quote }}
   REGISTRY_NAMESPACE: {{ .Values.registry.namespace | quote }}
@@ -18,8 +18,10 @@ data:
   AUTO_DEPLOY_ENABLED: {{ .Values.deploy.autoDeployEnabled | toString | quote }}
   DEPLOY_BUILD_TIMEOUT_SEC: {{ .Values.deploy.buildTimeoutSec | int | quote }}
   DEPLOY_ROLLOUT_TIMEOUT_SEC: {{ .Values.deploy.rolloutTimeoutSec | int | quote }}
-  {{- with .Values.models.urlTemplate }}
-  MODEL_URL_TEMPLATE: {{ . | quote }}
+  {{- if .Values.models.urlTemplate }}
+  MODEL_URL_TEMPLATE: {{ .Values.models.urlTemplate | quote }}
+  {{- else if include "bentloy.crossNamespace" . }}
+  MODEL_URL_TEMPLATE: {{ printf "http://{service_name}.%s.svc:3000" (include "bentloy.workloadNamespace" .) | quote }}
   {{- end }}
   {{- if not (kindIs "invalid" .Values.models.pipExtraIndexUrl) }}
   MODEL_PIP_EXTRA_INDEX_URL: {{ .Values.models.pipExtraIndexUrl | quote }}

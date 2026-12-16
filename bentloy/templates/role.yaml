@@ -3,6 +3,9 @@ apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
   name: {{ include "bentloy.gatewayName" . }}
+  {{- if include "bentloy.crossNamespace" . }}
+  namespace: {{ include "bentloy.workloadNamespace" . }}
+  {{- end }}
   labels:
     {{- include "bentloy.labels" . | nindent 4 }}
 # Minimal permissions for the API calls the gateway makes. The model, build and deletion pods are

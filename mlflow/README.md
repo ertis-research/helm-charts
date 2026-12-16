@@ -129,6 +129,8 @@ helm uninstall mlflow -n <namespace>
 
 This deletes the resources created by the chart, including the `PersistentVolumeClaim`s created by the chart and by the bundled MinIO. The MLflow metadata and the artifacts stored on the volume or in the bundled MinIO are therefore lost. Objects stored in an external S3 bucket and a PVC given in `persistence.existingClaim` are not deleted.
 
+To keep the MLflow data across uninstalls, annotate the claim with `persistence.annotations` (for example `--set persistence.annotations."helm\.sh/resource-policy"=keep`). Helm then leaves the claim in place on `helm uninstall`, and a new installation with the same release name and namespace reuses it. Delete the kept claim manually when it is no longer needed.
+
 ## Values
 
 | Key | Type | Default | Description |
@@ -173,6 +175,7 @@ This deletes the resources created by the chart, including the `PersistentVolume
 | persistence.storageClass | string | `""` | StorageClass of the created PVC. Leave empty to use the cluster default. |
 | persistence.accessModes | list | `["ReadWriteOnce"]` | Access modes of the created PVC. |
 | persistence.size | string | `"1Gi"` | Requested size of the created PVC. Increase it when `artifacts.backend` is `local`. |
+| persistence.annotations | object | `{}` | Annotations added to the created PVC. Example: `helm.sh/resource-policy: keep` keeps the claim when the release is uninstalled (a new installation with the same release name and namespace reuses it). |
 | resources | object | `{}` | CPU and memory requests and limits of the MLflow container (also applied to the bucket initialization container). |
 | livenessProbe | object | HTTP `GET /health` with `Host: localhost` | Liveness probe. The `Host` header is required by the MLflow 3 host validation. |
 | readinessProbe | object | HTTP `GET /health` with `Host: localhost` | Readiness probe. |

@@ -9,7 +9,7 @@ This chart deploys [Bentloy](https://github.com/ertis-research/bentloy), an API 
 All resource names are derived from the release name, so several releases can be installed in the same namespace.
 
 - A `Deployment` running the Bentloy gateway (1 replica, `Recreate` strategy, because the gateway keeps the state of the build and deploy operations in memory) and a `Service` exposing it (`<fullname>-gateway`, `ClusterIP`, port `8000` forwarding to the container port `3000`). Optionally an `Ingress` or a Gateway API `HTTPRoute`.
-- A `ServiceAccount`, plus a `Role` and `RoleBinding` (`rbac.create`) with the minimal permissions the gateway uses in the release namespace: manage Services, Deployments and Jobs, and read pods and their logs. The model, build and deletion pods are created and removed by the Kubernetes Deployment and Job controllers.
+- A `ServiceAccount`, plus a `Role` and `RoleBinding` (`rbac.create`) with the minimal permissions the gateway uses in the namespace of the model workloads (the release namespace unless `workloadNamespace` is set): manage Services, Deployments and Jobs, and read pods and their logs. The model, build and deletion pods are created and removed by the Kubernetes Deployment and Job controllers.
 - A `ConfigMap` with the gateway configuration.
 - A `Secret` of type `kubernetes.io/dockerconfigjson` with the registry credentials, unless `registry.existingSecret` is set. It is used to pull the gateway image, by Kaniko to push the model images and by the image deletion Jobs.
 - A bundled MLflow tracking server (`<release>-mlflow`, enabled by default), deployed with the [ertis/mlflow](https://github.com/ertis-research/helm-charts/tree/main/mlflow) chart as a dependency: a `Deployment`, a `Service` on port `5000` and a `PersistentVolumeClaim` holding the SQLite metadata and the local artifacts.
@@ -110,7 +110,8 @@ helm test bentloy -n bentloy
 
 ## Configuration notes
 
-- `models.urlTemplate`: `null` or empty keeps the application default (`http://{service_name}:3000`).
+- `workloadNamespace`: namespace where the gateway creates the model Deployments and Services and the build and deletion Jobs (rendered with `tpl`; empty uses the release namespace). See [Running the models in another namespace](#running-the-models-in-another-namespace).
+- `models.urlTemplate`: `null` or empty keeps the application default (`http://{service_name}:3000`), or `http://{service_name}.<workload namespace>.svc:3000` when `workloadNamespace` is another namespace.
 - `models.pipExtraIndexUrl`: `null` keeps the application default (the PyTorch CPU wheel index), `""` disables the extra index (needed on GPU clusters), and a URL uses that index instead.
 - Only one replica is supported: the gateway keeps the state of the build and deploy operations in memory.
 - `podSecurityContext` and `securityContext` are empty by default because the upstream image runs as root.
@@ -119,6 +120,23 @@ helm test bentloy -n bentloy
   - `registry.existingSecret` is empty and `registry.username` or `registry.password` is missing.
   - `mlflow.enabled` is `false` and `externalMlflow.trackingUri` is empty.
   - `replicaCount` is not `1`.
+
+### Running the models in another namespace
+
+By default the model Deployments and Services and the build and deletion Jobs run in the release namespace. Set `workloadNamespace` to run them in another one, while the gateway and the bundled MLflow stay in the release namespace:
+
+```bash
+helm upgrade --install bentloy ertis/bentloy -n bentloy --set workloadNamespace=<models-namespace> ...
+```
+
+Requirements:
+
+- The namespace must already exist; the chart does not create it.
+- The user installing the chart must be allowed to create the Role, RoleBinding and Secret in it. The Role and RoleBinding (`rbac.create`) are created there and bound to the ServiceAccount of the release namespace.
+- The registry Secret is used in the workload namespace (image pull Secret of the models and Kaniko push credentials). If the chart generates it, it is created in both namespaces. With `registry.existingSecret`, the Secret must exist in both namespaces with the same name.
+- The MLflow tracking URI must be reachable from the workload namespace. The bundled MLflow is addressed as `<service>.<release namespace>.svc`; an external one must use an address that resolves from any namespace.
+- When `models.urlTemplate` is empty, the chart sets `MODEL_URL_TEMPLATE` to `http://{service_name}.<workload namespace>.svc:3000` so the gateway can reach the model Services.
+- Models created before changing `workloadNamespace` stay in the previous namespace and must be removed manually.
 
 ## Uninstallation
 
@@ -157,13 +175,14 @@ The documentation of every value of the bundled MLflow can be found in the [erti
 | `registry.namespace` | string | `""` | Optional path prefix inside the registry under which the model images are pushed (e.g. a project or organization name). Leave empty to push to the root of the registry. |
 | `registry.username` | string | `""` | Registry username with permission to push images (and to delete them if you remove models). Used to generate the registry Secret; ignored when `registry.existingSecret` is set. |
 | `registry.password` | string | `""` | Registry password or access token. Stored in the Secret generated by this chart; ignored when `registry.existingSecret` is set. |
-| `registry.existingSecret` | string | `""` | Name of an existing `kubernetes.io/dockerconfigjson` Secret with push permissions, rendered with `tpl`. When set, `registry.username` and `registry.password` are ignored and no Secret is created. |
+| `registry.existingSecret` | string | `""` | Name of an existing `kubernetes.io/dockerconfigjson` Secret with push permissions, rendered with `tpl`. When set, `registry.username` and `registry.password` are ignored and no Secret is created. When `workloadNamespace` is another namespace, a Secret with this name must also exist there. |
+| `workloadNamespace` | string | `""` | Namespace where the gateway creates the model Deployments and Services and the Kaniko build and deletion Jobs (`K8S_NAMESPACE`), rendered with `tpl`. Empty uses the release namespace. The namespace must already exist, the installing user must be able to create the Role, RoleBinding and Secret in it, and `registry.existingSecret` (if used) must exist there too. The generated registry Secret is created in both namespaces. Models created before a change stay in the old namespace and must be removed manually. |
 | `kaniko.image` | string | `"gcr.io/kaniko-project/executor"` | Kaniko executor image repository used by the build Jobs created by the gateway. |
 | `kaniko.tag` | string | `"v1.23.2-debug"` | Kaniko executor image tag. The default is the `-debug` variant used upstream, which includes a shell. |
 | `kaniko.skipTlsVerify` | bool | `false` | Skip TLS verification when Kaniko pulls from and pushes to the registry. `false` verifies certificates using only the CA bundle of the Kaniko image, so a valid public certificate can be rejected if its root CA is not in that bundle (`x509: certificate signed by unknown authority`). `true` is needed for self-signed certificates, plain HTTP or an unrecognized CA, but Kaniko then sends the registry credentials without checking the identity of the registry. |
 | `kaniko.cache` | bool | `true` | Enable the Kaniko layer cache in `<registry.server>[/<registry.namespace>]/kaniko-cache`. `true` makes builds faster but the registry stores the extra cache images; `false` builds every image from scratch. |
 | `models.servicePrefix` | string | `"bentloy-model"` | Prefix of the Deployments and Services the gateway creates for each model (`<servicePrefix>-<model>`). They are created at runtime and not removed on uninstall. |
-| `models.urlTemplate` | string | `null` | Template of the URL the gateway uses to reach a model Service, with the `{service_name}` placeholder. `null` or empty keeps the application default `http://{service_name}:3000`. |
+| `models.urlTemplate` | string | `null` | Template of the URL the gateway uses to reach a model Service, with the `{service_name}` placeholder. `null` or empty keeps the application default `http://{service_name}:3000`, or `http://{service_name}.<workload namespace>.svc:3000` when `workloadNamespace` is another namespace. |
 | `models.pipExtraIndexUrl` | string | `null` | Extra Python package index used when installing the model dependencies. `null` keeps the application default (PyTorch CPU wheel index), `""` disables the extra index (needed on GPU clusters), and a URL uses that index. |
 | `deploy.autoDeployEnabled` | bool | `true` | Enable the automatic build and deployment of models (`POST /deploy_model`). `false` disables the endpoint. |
 | `deploy.buildTimeoutSec` | int | `1800` | Maximum time in seconds to wait for a model image build Job to finish. |
@@ -175,7 +194,7 @@ The documentation of every value of the bundled MLflow can be found in the [erti
 | `serviceAccount.automount` | bool | `true` | Mount the ServiceAccount API token in the pod. Must stay `true`: the gateway calls the Kubernetes API with it. |
 | `serviceAccount.annotations` | object | `{}` | Annotations added to the ServiceAccount. |
 | `serviceAccount.name` | string | `""` | Name of the ServiceAccount. If empty and `serviceAccount.create` is `true`, a name is generated from the release name. If `serviceAccount.create` is `false`, this existing ServiceAccount is used (or `default` if empty). |
-| `rbac.create` | bool | `true` | Create a Role and RoleBinding in the release namespace with the minimal permissions the gateway needs: manage Services, Deployments and Jobs, and read pods and their logs. If `false`, the ServiceAccount must already have equivalent permissions. |
+| `rbac.create` | bool | `true` | Create a Role and RoleBinding (in the namespace of the model workloads, `workloadNamespace`, the release namespace if empty) with the minimal permissions the gateway needs: manage Services, Deployments and Jobs, and read pods and their logs. If `false`, the ServiceAccount must already have equivalent permissions. |
 | `podAnnotations` | object | `{}` | Annotations added to the gateway pod. |
 | `podLabels` | object | `{}` | Labels added to the gateway pod. |
 | `podSecurityContext` | object | `{}` | Pod-level security context (e.g. `fsGroup`, `runAsUser`). Empty by default because the upstream image runs as root. |

@@ -3,6 +3,9 @@ apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
   name: {{ include "kmlops.fullname" . }}
+  {{- if include "kmlops.crossNamespace" . }}
+  namespace: {{ include "kmlops.workloadNamespace" . }}
+  {{- end }}
   labels:
     {{- include "kmlops.labels" . | nindent 4 }}
 roleRef:

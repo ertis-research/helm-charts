@@ -62,6 +62,20 @@ Create the name of the service account to use
 {{- end }}
 
 {{/*
+Namespace where kMLOps creates the training Jobs: workloadNamespace (rendered with tpl) or the release namespace.
+*/}}
+{{- define "kmlops.workloadNamespace" -}}
+{{- tpl (.Values.workloadNamespace | default "") . | default .Release.Namespace -}}
+{{- end }}
+
+{{/*
+Returns "true" when the training Jobs run in a namespace other than the release namespace.
+*/}}
+{{- define "kmlops.crossNamespace" -}}
+{{- if ne (include "kmlops.workloadNamespace" .) .Release.Namespace -}}true{{- end -}}
+{{- end }}
+
+{{/*
 Container image of the kMLOps API.
 */}}
 {{- define "kmlops.image" -}}
@@ -140,11 +154,23 @@ http://{{ "{{" }} .Release.Name {{ "}}" }}-minio:9000
 {{- end }}
 
 {{/*
-MinIO endpoint (host:port, without scheme).
+Endpoint (host:port, without scheme) of the bundled MinIO as seen from the release namespace.
+*/}}
+{{- define "kmlops.minio.bundledEndpoint" -}}
+{{- printf "%s:%v" (include "kmlops.minio.fullname" .) (dig "service" "port" 9000 .Values.minio) -}}
+{{- end }}
+
+{{/*
+MinIO endpoint (host:port, without scheme) passed to kMLOps and to the training Jobs. The bundled MinIO
+uses its namespaced Service name when the Jobs run in another namespace, because short names do not resolve there.
 */}}
 {{- define "kmlops.minio.endpoint" -}}
 {{- if .Values.minio.enabled -}}
-{{- printf "%s:%v" (include "kmlops.minio.fullname" .) (dig "service" "port" 9000 .Values.minio) -}}
+{{- if include "kmlops.crossNamespace" . -}}
+{{- printf "%s.%s.svc:%v" (include "kmlops.minio.fullname" .) .Release.Namespace (dig "service" "port" 9000 .Values.minio) -}}
+{{- else -}}
+{{- include "kmlops.minio.bundledEndpoint" . -}}
+{{- end -}}
 {{- else -}}
 {{- required "externalMinio.endpoint is required when minio.enabled is false" (tpl .Values.externalMinio.endpoint .) -}}
 {{- end -}}
@@ -280,7 +306,11 @@ MLflow tracking URI (empty when MLflow is not used).
 */}}
 {{- define "kmlops.mlflow.trackingUri" -}}
 {{- if .Values.mlflow.enabled -}}
+{{- if include "kmlops.crossNamespace" . -}}
+{{- printf "http://%s.%s.svc:%v" (include "kmlops.mlflow.fullname" .) .Release.Namespace (dig "service" "port" 5000 .Values.mlflow) -}}
+{{- else -}}
 {{- printf "http://%s:%v" (include "kmlops.mlflow.fullname" .) (dig "service" "port" 5000 .Values.mlflow) -}}
+{{- end -}}
 {{- else -}}
 {{- tpl .Values.externalMlflow.trackingUri . -}}
 {{- end -}}
@@ -337,7 +367,7 @@ checks catch configurations where those defaults no longer match the MinIO actua
 {{- fail "minio.enabled is false, but mlflow.artifacts.s3 still points to the bundled MinIO. Set mlflow.artifacts.s3.endpoint (URL with scheme) and mlflow.artifacts.s3.existingSecret with accessKeyKey/secretKeyKey (or accessKey/secretKey) for the external object storage, or set mlflow.artifacts.backend=local" -}}
 {{- end -}}
 {{- else -}}
-{{- $expectedEndpoint := printf "http://%s" (include "kmlops.minio.endpoint" .) -}}
+{{- $expectedEndpoint := printf "http://%s" (include "kmlops.minio.bundledEndpoint" .) -}}
 {{- if and $defaultEndpoint (ne (tpl $endpoint .) $expectedEndpoint) -}}
 {{- fail (printf "The default mlflow.artifacts.s3.endpoint does not match the bundled MinIO endpoint '%s' (release name, minio.nameOverride or minio.service.port changed); set mlflow.artifacts.s3.endpoint explicitly" $expectedEndpoint) -}}
 {{- end -}}

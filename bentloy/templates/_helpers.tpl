@@ -71,6 +71,21 @@ Create the name of the service account to use
 {{- end }}
 
 {{/*
+Namespace where the gateway creates the model Deployments and Services and the build and deletion Jobs:
+workloadNamespace (rendered with tpl) or the release namespace.
+*/}}
+{{- define "bentloy.workloadNamespace" -}}
+{{- tpl (.Values.workloadNamespace | default "") . | default .Release.Namespace -}}
+{{- end }}
+
+{{/*
+Returns "true" when the model workloads run in a namespace other than the release namespace.
+*/}}
+{{- define "bentloy.crossNamespace" -}}
+{{- if ne (include "bentloy.workloadNamespace" .) .Release.Namespace -}}true{{- end -}}
+{{- end }}
+
+{{/*
 Container image of the gateway.
 */}}
 {{- define "bentloy.gatewayImage" -}}
@@ -134,7 +149,11 @@ MLflow tracking URI: the bundled MLflow Service, or externalMlflow.trackingUri w
 */}}
 {{- define "bentloy.mlflow.trackingUri" -}}
 {{- if .Values.mlflow.enabled -}}
+{{- if include "bentloy.crossNamespace" . -}}
+{{- printf "http://%s.%s.svc:%v" (include "bentloy.mlflow.fullname" .) .Release.Namespace (dig "service" "port" 5000 .Values.mlflow) -}}
+{{- else -}}
 {{- printf "http://%s:%v" (include "bentloy.mlflow.fullname" .) (dig "service" "port" 5000 .Values.mlflow) -}}
+{{- end -}}
 {{- else -}}
 {{- required "externalMlflow.trackingUri is required when mlflow.enabled is false" (tpl .Values.externalMlflow.trackingUri .) -}}
 {{- end -}}

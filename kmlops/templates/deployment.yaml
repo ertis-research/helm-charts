@@ -71,7 +71,7 @@ spec:
               value: {{ required "bucketName is required" .Values.bucketName | quote }}
             # Kubernetes (training Jobs)
             - name: KUBERNETES_NAMESPACE
-              value: {{ .Release.Namespace | quote }}
+              value: {{ include "kmlops.workloadNamespace" . | quote }}
             - name: TRAINING_IMAGE
               value: {{ .Values.training.image | quote }}
             - name: TRAINING_JOB_TTL_SECONDS

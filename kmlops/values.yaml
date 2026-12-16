@@ -38,8 +38,9 @@ serviceAccount:
   name: ""
 
 rbac:
-  # -- Create a Role and RoleBinding in the release namespace that allow the ServiceAccount to create, get, list,
-  # watch and delete Jobs, and to read pods and their logs. Without these permissions kMLOps cannot launch,
+  # -- Create a Role and RoleBinding that allow the ServiceAccount to create, get, list,
+  # watch and delete Jobs, and to read pods and their logs. They are created in the namespace of the training Jobs
+  # (`workloadNamespace`, the release namespace if empty); the RoleBinding subject stays the ServiceAccount of the release namespace. Without these permissions kMLOps cannot launch,
   # monitor or cancel trainings. Set to `false` only if equivalent permissions are granted elsewhere.
   create: true
 
@@ -130,6 +131,20 @@ nodeSelector: {}
 tolerations: []
 # -- Affinity rules of the kMLOps pod.
 affinity: {}
+
+# -- Namespace where kMLOps creates the training Jobs (`KUBERNETES_NAMESPACE`). Rendered with `tpl`.
+# Leave empty to run them in the release namespace. The kMLOps API, MinIO, MLflow and PostgreSQL always stay in the release namespace.
+# Requirements when it is set to another namespace:
+# the namespace must already exist (the chart does not create it); the user installing the chart must be allowed to create
+# the Role, RoleBinding and Secrets in it; the MinIO credentials Secret named by the Jobs must exist there with the same name and keys
+# (see below); and the MinIO and MLflow endpoints must be reachable from it.
+# With the bundled MinIO and MLflow the chart uses their `<service>.<release namespace>.svc` addresses instead of the short names.
+# Credentials: when MinIO is external and the credentials come from `externalMinio.accessKey`/`secretKey`, the chart creates the Secret
+# `<release>-kmlops-credentials` in this namespace too (only the two MinIO keys). With `externalMinio.existingSecret`, or with the bundled MinIO
+# (Secret `<release>-minio`, keys `root-user` and `root-password`, or `minio.auth.existingSecret`), you must create a Secret with
+# the same name and keys in this namespace yourself.
+# Changing it does not move Jobs that already exist; they stay in the previous namespace until they finish or are deleted.
+workloadNamespace: ""
 
 training:
   # -- Container image used by the training Jobs. It must contain Ludwig; the Job installs pinned versions of `minio`

@@ -11,7 +11,7 @@ kMLOps is the MLOps component of [OpenTwins](https://github.com/ertis-research/o
 All resource names are derived from the release name, so several releases can be installed in the same namespace.
 
 - A `Deployment` running the kMLOps API (FastAPI, port `8000`) and a `Service` exposing it (`<release>-kmlops`). Optionally an `Ingress` or a Gateway API `HTTPRoute`.
-- A `ServiceAccount`, plus a `Role` and `RoleBinding` that let kMLOps create, watch and delete the training `Job`s and read their pods and logs in the release namespace. Training Jobs always run in the release namespace.
+- A `ServiceAccount`, plus a `Role` and `RoleBinding` that let kMLOps create, watch and delete the training `Job`s and read their pods and logs in the namespace of the training Jobs, which is the release namespace unless `workloadNamespace` is set (see [Running the training Jobs in another namespace](#running-the-training-jobs-in-another-namespace)).
 - The training store: a `PersistentVolumeClaim` for the SQLite database (default), or a connection to PostgreSQL.
 - A `Secret` with the credentials of external MinIO/PostgreSQL servers, only when they are provided as plain values.
 - An MLflow tracking server (`<release>-mlflow`, enabled by default), deployed with the [ertis/mlflow](https://github.com/ertis-research/helm-charts/tree/main/mlflow) chart as a dependency: a `Deployment`, a `Service` and a `PersistentVolumeClaim` running the official [MLflow](https://github.com/mlflow/mlflow) image (`ghcr.io/mlflow/mlflow:v3.18.0-full`). It stores its metadata in SQLite on the volume and serves the artifacts (`--serve-artifacts`) from the `mlflow` bucket of the bundled MinIO, which it creates if it does not exist. The training Jobs therefore only need the MLflow tracking URI.
@@ -102,6 +102,25 @@ Notes:
 - MLflow 3 rejects requests whose `Host` header is not allowed (HTTP 403). The in-cluster Service names and `localhost` are allowed by default; if you expose the MLflow UI through your own Ingress or hostname, add it to `mlflow.extraAllowedHosts`.
 - All the options of the bundled MLflow (persistence, resources, Ingress, extra allowed hosts...) are documented in the [ertis/mlflow README](https://github.com/ertis-research/helm-charts/tree/main/mlflow) and can be set under the `mlflow` key.
 
+### Running the training Jobs in another namespace
+
+By default the training Jobs run in the release namespace. Set `workloadNamespace` (rendered with `tpl`) to run them in another one, while kMLOps, MinIO, MLflow and PostgreSQL stay in the release namespace:
+
+```bash
+helm upgrade --install kmlops ertis/kmlops -n <namespace> --set workloadNamespace=<jobs-namespace>
+```
+
+Requirements:
+
+- The namespace must already exist; the chart does not create it.
+- The user installing the chart must be allowed to create the Role, RoleBinding and Secrets in it. The Role and RoleBinding (`rbac.create`) are created there and bound to the ServiceAccount of the release namespace.
+- The Jobs read the MinIO credentials from a Secret with the name and keys given to the API (`MINIO_CREDENTIALS_SECRET`), so that Secret must exist in the workload namespace:
+  - With an external MinIO and `externalMinio.accessKey`/`externalMinio.secretKey`, the chart creates it in both namespaces (`<release>-kmlops-credentials`, only the MinIO keys; the PostgreSQL password is never copied).
+  - With `externalMinio.existingSecret`, create a Secret with the same name and keys in the workload namespace.
+  - With the bundled MinIO, create a Secret named `<release>-minio` (or `minio.auth.existingSecret`) with the keys `root-user` and `root-password` (or the keys configured in `minio.auth`) in the workload namespace.
+- The MinIO and MLflow endpoints must be reachable from the workload namespace. With the bundled services the chart uses their `<service>.<release namespace>.svc` addresses; with external services use addresses that resolve from any namespace.
+- Changing `workloadNamespace` does not move Jobs that already exist.
+
 After the installation, follow the instructions printed by Helm to reach the API. Its interactive documentation is available at `/docs`.
 
 ## Uninstallation
@@ -133,7 +152,7 @@ The documentation of every value of the dependencies can be found in their chart
 | `serviceAccount.automount` | bool | `true` | Mount the ServiceAccount API token in the pod. Must stay `true`: kMLOps calls the Kubernetes API with it. |
 | `serviceAccount.annotations` | object | `{}` | Annotations added to the ServiceAccount. |
 | `serviceAccount.name` | string | `""` | Name of the ServiceAccount. If empty and `serviceAccount.create` is `true`, a name is generated from the release name. If `serviceAccount.create` is `false`, this existing ServiceAccount is used (or `default` if empty). |
-| `rbac.create` | bool | `true` | Create a Role and RoleBinding in the release namespace that allow the ServiceAccount to create, get, list, watch and delete Jobs, and to read pods and their logs. Without these permissions kMLOps cannot launch, monitor or cancel trainings. Set to `false` only if equivalent permissions are granted elsewhere. |
+| `rbac.create` | bool | `true` | Create a Role and RoleBinding that allow the ServiceAccount to create, get, list, watch and delete Jobs, and to read pods and their logs. They are created in the namespace of the training Jobs (`workloadNamespace`, the release namespace if empty); the RoleBinding subject stays the ServiceAccount of the release namespace. Without these permissions kMLOps cannot launch, monitor or cancel trainings. Set to `false` only if equivalent permissions are granted elsewhere. |
 | `podAnnotations` | object | `{}` | Annotations added to the kMLOps pod. |
 | `podLabels` | object | `{}` | Labels added to the kMLOps pod. |
 | `podSecurityContext` | object | `{}` | Pod-level security context (e.g. `fsGroup`, `runAsUser`). Empty by default because the image runs as root; set `fsGroup` if you run it as a non-root user so it can write to the data volume. |
@@ -160,6 +179,7 @@ The documentation of every value of the dependencies can be found in their chart
 | `nodeSelector` | object | `{}` | Node labels used to schedule the kMLOps pod. |
 | `tolerations` | list | `[]` | Tolerations of the kMLOps pod. |
 | `affinity` | object | `{}` | Affinity rules of the kMLOps pod. |
+| `workloadNamespace` | string | `""` | Namespace where kMLOps creates the training Jobs (`KUBERNETES_NAMESPACE`), rendered with `tpl`. Empty uses the release namespace. The namespace must already exist, the installing user must be able to create the Role, RoleBinding and Secrets in it, the MinIO credentials Secret must exist there with the same name and keys (created by the chart only for external MinIO credentials given in `externalMinio.accessKey`/`secretKey`), and the MinIO and MLflow endpoints must be reachable from it. Changing it does not move existing Jobs. |
 | `training.image` | string | `"ludwigai/ludwig:0.17"` | Container image used by the training Jobs. It must contain Ludwig; the Job installs pinned versions of `minio` and `mlflow` (plus `training.extraPipPackages`) with pip at start-up, so the training pods need access to a Python package index. |
 | `training.jobTtlSeconds` | int | `60` | Seconds after which Kubernetes deletes finished training Jobs and their pods. `0` deletes them immediately. |
 | `training.backoffLimit` | int | `1` | Number of retries of a failed training pod before the Job is marked as failed. |

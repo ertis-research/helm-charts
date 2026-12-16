@@ -30,7 +30,14 @@ kMLOps has been deployed in namespace {{ .Release.Namespace }}.
   - Training store: {{ include "kmlops.databaseBackend" . }}{{ if .Values.postgres.enabled }} (bundled PostgreSQL {{ include "kmlops.postgres.fullname" . }}){{ end }}
   - MinIO: {{ include "kmlops.minio.endpoint" . }}{{ if .Values.minio.enabled }} (bundled){{ else }} (external){{ end }}, dataset bucket "{{ .Values.bucketName }}"
   - MLflow: {{ include "kmlops.mlflow.trackingUri" . | default "disabled (only local trainings are tracked)" }}{{ if .Values.mlflow.enabled }} (bundled ertis/mlflow, artifacts {{ if eq (dig "artifacts" "backend" "local" .Values.mlflow) "s3" }}in bucket "{{ dig "artifacts" "s3" "bucket" "" .Values.mlflow }}"{{ else }}on the MLflow volume{{ end }}){{ end }}
-  - Training Jobs run in namespace {{ .Release.Namespace }} with image {{ .Values.training.image }}
+  - Training Jobs run in namespace {{ include "kmlops.workloadNamespace" . }} with image {{ .Values.training.image }}
+{{- if include "kmlops.crossNamespace" . }}
+
+Training Jobs run outside the release namespace. Make sure that:
+  - the namespace "{{ include "kmlops.workloadNamespace" . }}" already exists;
+  - it contains a Secret named "{{ include "kmlops.minio.secretName" . }}" with the keys "{{ include "kmlops.minio.accessKeyKey" . }}" and "{{ include "kmlops.minio.secretKeyKey" . }}"{{ if include "kmlops.createSecret" . }}{{ if and (not .Values.minio.enabled) (not .Values.externalMinio.existingSecret) }} (created by this chart){{ else }} (you must create it){{ end }}{{ else }} (you must create it){{ end }};
+  - the MinIO and MLflow endpoints are reachable from that namespace.
+{{- end }}
 {{- if .Values.mlflow.enabled }}
 
 3. Access the bundled MLflow UI:
