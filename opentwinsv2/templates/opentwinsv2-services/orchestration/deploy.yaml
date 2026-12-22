@@ -25,7 +25,7 @@ spec:
       serviceAccountName: {{ include "opentwinsv2.fullname" . }}-opentwinsv2-sa
       containers:
         - name: opentwinsv2-orchestration
-          image: "{{ .Values.opentwinsv2.orchestration.image.repository }}:{{ .Values.opentwinsv2.orchestration.image.tag }}"
+          image: "{{ .Values.opentwinsv2.orchestration.image.repository }}:{{ .Values.opentwinsv2.orchestration.image.tag | default .Chart.AppVersion }}"
           imagePullPolicy: {{ .Values.opentwinsv2.orchestration.image.pullPolicy }}
           ports:
             - containerPort: {{ .Values.opentwinsv2.orchestration.service.targetPort | default 8080 }}

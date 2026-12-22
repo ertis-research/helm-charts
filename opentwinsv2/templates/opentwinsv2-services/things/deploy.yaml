@@ -24,7 +24,7 @@ spec:
     spec:
       containers:
         - name: opentwinsv2-things
-          image: "{{ .Values.opentwinsv2.things.image.repository }}:{{ .Values.opentwinsv2.things.image.tag }}"
+          image: "{{ .Values.opentwinsv2.things.image.repository }}:{{ .Values.opentwinsv2.things.image.tag | default .Chart.AppVersion }}"
           imagePullPolicy: {{ .Values.opentwinsv2.things.image.pullPolicy }}
           ports:
             - containerPort: {{ .Values.opentwinsv2.things.service.targetPort | default 8080 }}

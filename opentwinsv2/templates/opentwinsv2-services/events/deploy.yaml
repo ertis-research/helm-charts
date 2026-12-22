@@ -24,7 +24,7 @@ spec:
     spec:
       containers:
         - name: opentwinsv2-events
-          image: "{{ .Values.opentwinsv2.events.image.repository }}:{{ .Values.opentwinsv2.events.image.tag }}"
+          image: "{{ .Values.opentwinsv2.events.image.repository }}:{{ .Values.opentwinsv2.events.image.tag | default .Chart.AppVersion }}"
           imagePullPolicy: {{ .Values.opentwinsv2.events.image.pullPolicy }}
           ports:
             - containerPort: {{ .Values.opentwinsv2.events.service.targetPort | default 8080 }}

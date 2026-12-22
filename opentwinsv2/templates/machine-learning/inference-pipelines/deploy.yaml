@@ -31,7 +31,7 @@ spec:
       {{- end }}
       containers:
         - name: inference-pipelines
-          image: "{{ $pipelines.image.repository }}:{{ $pipelines.image.tag }}"
+          image: "{{ $pipelines.image.repository }}:{{ $pipelines.image.tag | default $.Chart.AppVersion }}"
           imagePullPolicy: {{ $pipelines.image.pullPolicy }}
           {{- with $pipelines.securityContext }}
           securityContext:
@@ -50,7 +50,7 @@ spec:
             - name: BENTLOY_SERVICE_URL
               value: "http://{{ include "opentwinsv2.mlServiceHost" (dict "name" (include "bentloy.gatewayName" .Subcharts.bentloy) "context" .) }}:{{ .Values.bentloy.service.port }}"
             - name: WORKER_IMAGE
-              value: "{{ $pipelines.worker.image.repository }}:{{ $pipelines.worker.image.tag }}"
+              value: "{{ $pipelines.worker.image.repository }}:{{ $pipelines.worker.image.tag | default $.Chart.AppVersion }}"
             - name: DB_BACKEND
               value: postgres
             - name: POSTGRES_HOST

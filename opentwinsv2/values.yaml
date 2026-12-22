@@ -185,8 +185,8 @@ opentwinsv2:
     image:
       # -- Image repository. The nodes must be able to pull from it.
       repository: docker.ertis.uma.es/opentwinsv2-release/opentwinsv2-events
-      # -- Image tag. Changing it deploys another version of the service.
-      tag: "0.0.1"
+      # -- Image tag. Leave empty to use the chart `appVersion`; set it to deploy another version of the service.
+      tag: ""
       # -- Image pull policy. `Always` checks the registry every time a pod starts, `IfNotPresent` pulls the image only if
       # the node does not have it, and `Never` requires the image to be already present on the node.
       pullPolicy: Always
@@ -226,8 +226,8 @@ opentwinsv2:
     image:
       # -- Image repository. The nodes must be able to pull from it.
       repository: docker.ertis.uma.es/opentwinsv2-release/opentwinsv2-things
-      # -- Image tag. Changing it deploys another version of the service.
-      tag: "0.0.1"
+      # -- Image tag. Leave empty to use the chart `appVersion`; set it to deploy another version of the service.
+      tag: ""
       # -- Image pull policy. `Always` checks the registry every time a pod starts, `IfNotPresent` pulls the image only if
       # the node does not have it, and `Never` requires the image to be already present on the node.
       pullPolicy: Always
@@ -267,8 +267,8 @@ opentwinsv2:
     image:
       # -- Image repository. The nodes must be able to pull from it.
       repository: docker.ertis.uma.es/opentwinsv2-release/opentwinsv2-twins
-      # -- Image tag. Changing it deploys another version of the service.
-      tag: "0.0.1"
+      # -- Image tag. Leave empty to use the chart `appVersion`; set it to deploy another version of the service.
+      tag: ""
       # -- Image pull policy. `Always` checks the registry every time a pod starts, `IfNotPresent` pulls the image only if
       # the node does not have it, and `Never` requires the image to be already present on the node.
       pullPolicy: Always
@@ -330,8 +330,8 @@ opentwinsv2:
     image:
       # -- Image repository. The nodes must be able to pull from it.
       repository: docker.ertis.uma.es/opentwinsv2-release/opentwinsv2-orchestration
-      # -- Image tag. Changing it deploys another version of the service.
-      tag: "0.0.1"
+      # -- Image tag. Leave empty to use the chart `appVersion`; set it to deploy another version of the service.
+      tag: ""
       # -- Image pull policy. `Always` checks the registry every time a pod starts, `IfNotPresent` pulls the image only if
       # the node does not have it, and `Never` requires the image to be already present on the node.
       pullPolicy: Always
@@ -477,8 +477,8 @@ opentwinsv2:
     image:
       # -- Image repository. The nodes must be able to pull from it.
       repository: docker.ertis.uma.es/opentwinsv2-release/opentwinsv2-inference-pipelines
-      # -- Image tag. Changing it deploys another version of the service.
-      tag: "0.0.1"
+      # -- Image tag. Leave empty to use the chart `appVersion`; set it to deploy another version of the service.
+      tag: ""
       # -- Image pull policy. `Always` checks the registry every time a pod starts, `IfNotPresent` pulls the image only if
       # the node does not have it, and `Never` requires the image to be already present on the node.
       pullPolicy: Always
@@ -490,8 +490,8 @@ opentwinsv2:
         # -- Image repository. It must be public or pullable by the default ServiceAccount of the namespace where the workers run
         # (the release namespace, or `global.opentwinsv2.machineLearning.workloadNamespace`). Workers have no image pull secrets.
         repository: docker.ertis.uma.es/opentwinsv2-release/opentwinsv2-inference-pipelines-worker
-        # -- Image tag. Keep it compatible with the API image.
-        tag: "0.0.1"
+        # -- Image tag. Leave empty to use the chart `appVersion`; keep it compatible with the API image.
+        tag: ""
 
     # -- Existing Secrets used to pull the API image. They do not apply to the worker. Example: `[{name: my-credentials}]`.
     imagePullSecrets: []
