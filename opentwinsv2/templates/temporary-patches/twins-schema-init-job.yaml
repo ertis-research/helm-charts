@@ -1,0 +1,63 @@
+{{- $patch := .Values.opentwinsv2.temporaryPatches.twinsSchemaInit }}
+{{- if $patch.enabled }}
+# TEMPORARY: remove for the beta. The twins service does not initialise its Dgraph schema yet, so this hook Job waits
+# until Dgraph and the twins service are healthy and then calls PUT /graphdb/init (safe to repeat).
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "opentwinsv2.fullname" . }}-twins-schema-init
+  labels:
+    {{- include "opentwinsv2.labels" . | nindent 4 }}
+    app.kubernetes.io/component: twins-schema-init
+  annotations:
+    "helm.sh/hook": post-install,post-upgrade
+    "helm.sh/hook-weight": "10"
+    "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: {{ $patch.backoffLimit }}
+  activeDeadlineSeconds: {{ $patch.activeDeadlineSeconds }}
+  template:
+    metadata:
+      labels:
+        {{- include "opentwinsv2.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: twins-schema-init
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: twins-schema-init
+          image: "{{ $patch.image.repository }}:{{ $patch.image.tag }}"
+          imagePullPolicy: {{ $patch.image.pullPolicy }}
+          command:
+            - /bin/sh
+            - -c
+          args:
+            - |
+              set -u
+              echo "Waiting for Dgraph at $DGRAPH_URL/health..."
+              until curl -fsS -o /dev/null "$DGRAPH_URL/health"; do
+                echo "Dgraph is not ready. Retrying in $RETRY_INTERVAL seconds..."
+                sleep "$RETRY_INTERVAL"
+              done
+              echo "Waiting for the twins service at $TWINS_URL/health..."
+              until curl -fsS -o /dev/null "$TWINS_URL/health"; do
+                echo "Twins service is not ready. Retrying in $RETRY_INTERVAL seconds..."
+                sleep "$RETRY_INTERVAL"
+              done
+              echo "Initialising the twins schema..."
+              until curl -fsS -X PUT "$TWINS_URL/graphdb/init"; do
+                echo "Initialisation failed. Retrying in $RETRY_INTERVAL seconds..."
+                sleep "$RETRY_INTERVAL"
+              done
+              echo "The twins schema has been initialised."
+          env:
+            - name: DGRAPH_URL
+              value: {{ printf "http://%s" (include "opentwinsv2.dgraphHttpAddress" .) | quote }}
+            - name: TWINS_URL
+              value: {{ include "opentwinsv2.twinsUrl" . | quote }}
+            - name: RETRY_INTERVAL
+              value: {{ $patch.retryIntervalSeconds | quote }}
+          {{- with $patch.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+{{- end }}

@@ -45,17 +45,29 @@ helm repo add ertis https://ertis-research.github.io/helm-charts/
 helm repo update
 
 # 2. Install the chart
-helm upgrade --install opentwinsv2-dev ertis/opentwinsv2 -n opentwinsv2
+helm upgrade --install opentwinsv2-dev ertis/opentwinsv2 --devel -n opentwinsv2 --create-namespace --timeout 10m
 ```
+
+The current release is a pre-release (`2.0.0-alpha.1`). Helm skips pre-release versions unless you pass `--devel` (latest pre-release) or `--version <version>` (a specific one), so every installation command in this README includes `--devel`.
+
+The post-install Helm hooks (database initialisation, service restart and twins schema initialisation) block the command until they finish, so `--timeout 10m` is recommended. Use the same flag in the other installation commands of this README.
+
+> [!WARNING]
+> **Insecure default passwords.** The chart ships test credentials: `grafana.adminPassword` (`admin`), `timescaledb.auth.postgresPassword` (`password`) and, with the machine learning components, `minio.auth.rootPassword` (`password`). Grafana is exposed as a `NodePort`, so anyone who knows the chart can log in to a default installation. Change them before any use other than a local test, preferably through existing Secrets.
+
+#### Hook order and temporary patches
+
+The chart runs three post-install/post-upgrade hook Jobs, in this order (lowest weight first): TimescaleDB initialisation (`0`), restart of the OpenTwins services so they pick up Dapr (`5`), and the twins schema initialisation (`10`, a temporary patch). See [Temporary patches](#temporary-patches).
 
 #### Clusters with Dapr already installed
 
 Dapr is a cluster-wide control plane and must be installed only once per cluster. If your cluster already runs Dapr (for example, a `dapr` release in the `dapr-system` namespace), disable the bundled Dapr and Dapr Dashboard so that OpenTwinsv2 uses the existing installation:
 
 ```bash
-helm upgrade --install opentwinsv2-dev ertis/opentwinsv2 -n opentwinsv2 \
+helm upgrade --install opentwinsv2-dev ertis/opentwinsv2 --devel -n opentwinsv2 \
   --set dapr.enabled=false \
-  --set dapr-dashboard.enabled=false
+  --set dapr-dashboard.enabled=false \
+  --timeout 10m
 ```
 
 Otherwise the installation fails because the Dapr CRDs already exist and are managed by the running Dapr operator, with an error similar to:
@@ -77,7 +89,7 @@ The orchestration service creates its connections (Benthos pods with their Confi
 
 ```bash
 kubectl create namespace my-connections
-helm upgrade --install opentwinsv2-dev ertis/opentwinsv2 -n opentwinsv2 --set opentwinsv2.orchestration.connectionNamespace=my-connections
+helm upgrade --install opentwinsv2-dev ertis/opentwinsv2 --devel -n opentwinsv2 --set opentwinsv2.orchestration.connectionNamespace=my-connections --timeout 10m
 ```
 
 #### Choosing the Kafka broker
@@ -372,9 +384,9 @@ The node ports must be free in the cluster. Check the assigned ports with `kubec
 
 Grafana is configured out of the box with:
 
-- The [Unity panel](https://github.com/ertis-research/grafana-panel-unity) plugin (`ertis-unity-panel`, version `1.0.0`) preinstalled at startup. It is unsigned, so `grafana.grafana.ini.plugins.allow_loading_unsigned_plugins` allows it.
+- The [Unity panel](https://github.com/ertis-research/grafana-panel-unity) plugin (`ertis-unity-panel`, version `1.0.0`) preinstalled at startup. It is unsigned, so `grafana."grafana.ini".plugins.allow_loading_unsigned_plugins` allows it.
 - Persistence enabled (`1Gi`), so dashboards, data sources and users survive restarts.
-- The OpenTwins v2 app plugin (`ertis-opentwinsv2-app`) is not configured yet.
+- The [OpenTwins v2 app plugin](https://github.com/ertis-research/grafana-app-opentwinsv2) (`ertis-opentwinsv2-app`, version `2.0.0-alpha.1`) installed at startup from its GitHub release and configured automatically. It is also unsigned and listed in `allow_loading_unsigned_plugins`.
 
 To install more plugins, add entries to `grafana.plugins`. Because Helm replaces lists, the list must include the Unity panel entry too. A plugin from the Grafana catalog is written as `<id>` or `<id>@<version>`, and a plugin from a ZIP archive as `<id>@<version>@<url>`. Unsigned plugins must also be listed in `allow_loading_unsigned_plugins` (comma-separated):
 
@@ -382,11 +394,69 @@ To install more plugins, add entries to `grafana.plugins`. Because Helm replaces
 grafana:
   plugins:
     - ertis-unity-panel@1.0.0@https://github.com/ertis-research/grafana-panel-unity/releases/download/1.0.0/ertis-unity-panel.zip
+    - ertis-opentwinsv2-app@2.0.0-alpha.1@https://github.com/ertis-research/grafana-app-opentwinsv2/releases/download/v2.0.0-alpha.1/ertis-opentwinsv2-app-2.0.0-alpha.1.zip
     - <plugin-id>@<version>@<archive-url>
   grafana.ini:
     plugins:
-      allow_loading_unsigned_plugins: ertis-unity-panel,<plugin-id>
+      allow_loading_unsigned_plugins: ertis-unity-panel,ertis-opentwinsv2-app,<plugin-id>
 ```
+
+##### OpenTwins v2 Grafana app plugin
+
+The chart creates a ConfigMap (`<release>-opentwinsv2-grafana-app`) with the Grafana [app provisioning](https://grafana.com/docs/grafana/latest/administration/provisioning/#plugins) file of the plugin and mounts it in Grafana through `grafana.extraConfigmapMounts`, so the plugin is enabled and points to the services of the release without manual steps:
+
+- `apiUrl`: the orchestration service of the release (the entry point of the platform).
+- `mlApiUrl`, `bentloyApiUrl` and `inferencePipelinesApiUrl`: set only when kMLOps, Bentloy and the inference pipelines are deployed (see [Machine learning components](#machine-learning-components)).
+
+Set the `opentwinsv2.grafanaApp.*` URL values to point the plugin to other endpoints (for example, external services), or `opentwinsv2.grafanaApp.enabled: false` to configure it from the Grafana interface. The plugin requires Grafana 12.3 or later. If you replace `grafana.plugins` or `grafana.extraConfigmapMounts`, keep the entries of this chart, because Helm replaces lists.
+
+| Key | Type | Default | Description |
+|---|---|---|---|
+| `opentwinsv2.grafanaApp.enabled` | bool | `true` | Create the provisioning ConfigMap that configures the plugin automatically. |
+| `opentwinsv2.grafanaApp.orgId` | int | `1` | Grafana organization where the plugin is configured. |
+| `opentwinsv2.grafanaApp.apiUrl` | string | `""` | Root URL of the OpenTwins v2 API. Empty uses the orchestration service of the release. |
+| `opentwinsv2.grafanaApp.mlApiUrl` | string | `""` | Root URL of kMLOps (without `/api`). Empty uses the one of the release when deployed. |
+| `opentwinsv2.grafanaApp.bentloyApiUrl` | string | `""` | Root URL of the Bentloy gateway. Empty uses the one of the release when deployed. |
+| `opentwinsv2.grafanaApp.inferencePipelinesApiUrl` | string | `""` | Root URL of the inference pipelines API. Empty uses the one of the release when deployed. |
+| `grafana.extraConfigmapMounts` | list | provisioning ConfigMap mount | Mounts the provisioning file of the plugin as the `/etc/grafana/provisioning/plugins` directory (do not combine with `grafana.sidecar.plugins`). The mount is optional. |
+
+#### Temporary patches
+
+> [!NOTE]
+> These patches work around features that are missing in the current alpha. **They will be removed in the beta.** Each one is under `opentwinsv2.temporaryPatches` and its templates are in `templates/temporary-patches/`.
+
+- **Twins schema initialisation** (`twinsSchemaInit`): a Helm hook Job (weight `10`) that waits until Dgraph and the twins service are healthy and then calls `PUT /graphdb/init` on the twins service, which creates the Dgraph schema. Disable it with `opentwinsv2.temporaryPatches.twinsSchemaInit.enabled=false` and call that endpoint manually.
+- **Events fast path** (`eventsFastPathBenthos`): a Benthos Deployment that reads the Kafka topic `thing.state.changed`, published by the events service, and inserts each message into the `thing_test_data` table of TimescaleDB. It uses the Benthos image of `opentwinsv2.orchestration.benthosWorker.image` and the database credentials of the release (taken from Secrets, never written in the ConfigMap). It is not deployed when no TimescaleDB is configured. Disable it with `opentwinsv2.temporaryPatches.eventsFastPathBenthos.enabled=false`.
+
+The related settings of the hook Jobs are:
+
+| Key | Type | Default | Description |
+|---|---|---|---|
+| `opentwinsv2.temporaryPatches.twinsSchemaInit.enabled` | bool | `true` | Run the twins schema initialisation Job. |
+| `opentwinsv2.temporaryPatches.twinsSchemaInit.image.repository` | string | `"curlimages/curl"` | Image of the Job (needs `curl`). |
+| `opentwinsv2.temporaryPatches.twinsSchemaInit.image.tag` | string | `"8.24.0"` | Image tag. |
+| `opentwinsv2.temporaryPatches.twinsSchemaInit.image.pullPolicy` | string | `"IfNotPresent"` | Image pull policy. |
+| `opentwinsv2.temporaryPatches.twinsSchemaInit.retryIntervalSeconds` | int | `5` | Seconds between attempts while the services are not ready. |
+| `opentwinsv2.temporaryPatches.twinsSchemaInit.activeDeadlineSeconds` | int | `600` | Maximum seconds the Job may run before it fails. |
+| `opentwinsv2.temporaryPatches.twinsSchemaInit.backoffLimit` | int | `3` | Retries of the Job pod before the Job is marked as failed. |
+| `opentwinsv2.temporaryPatches.twinsSchemaInit.resources` | object | `{}` | Resource requests and limits of the Job. |
+| `opentwinsv2.temporaryPatches.eventsFastPathBenthos.enabled` | bool | `true` | Deploy the Benthos pipeline. |
+| `opentwinsv2.temporaryPatches.eventsFastPathBenthos.replicaCount` | int | `1` | Number of pods. |
+| `opentwinsv2.temporaryPatches.eventsFastPathBenthos.topic` | string | `"thing.state.changed"` | Kafka topic to read. It must match the topic hard-coded in the events service. |
+| `opentwinsv2.temporaryPatches.eventsFastPathBenthos.consumerGroup` | string | `""` | Kafka consumer group. Empty uses `<fullname>-events-fast-path`. |
+| `opentwinsv2.temporaryPatches.eventsFastPathBenthos.sslMode` | string | `"disable"` | SSL mode of the TimescaleDB connection: `disable`, `require`, `verify-ca` or `verify-full`. |
+| `opentwinsv2.temporaryPatches.eventsFastPathBenthos.resources` | object | `{}` | Resource requests and limits of the Benthos container. |
+
+#### Job images
+
+| Key | Type | Default | Description |
+|---|---|---|---|
+| `opentwinsv2.restartJob.image.repository` | string | `"alpine/k8s"` | Image of the Job that restarts the OpenTwins services after install and upgrade. It only needs `kubectl`; `alpine/k8s` is heavier than a plain kubectl image, and any image that provides it works. |
+| `opentwinsv2.restartJob.image.tag` | string | `"1.38.0"` | Image tag. |
+| `opentwinsv2.restartJob.image.pullPolicy` | string | `"IfNotPresent"` | Image pull policy. |
+| `opentwinsv2.dbInitJob.image.repository` | string | `"postgres"` | Image of the Jobs that initialise PostgreSQL (needs `psql` and `pg_isready`). Set it to use a private mirror. |
+| `opentwinsv2.dbInitJob.image.tag` | string | `"15-alpine"` | Image tag. |
+| `opentwinsv2.dbInitJob.image.pullPolicy` | string | `"IfNotPresent"` | Image pull policy. |
 
 #### Storage
 
@@ -428,9 +498,11 @@ The values that control access, Grafana and storage are:
 | `grafana.service.type` | string | `"NodePort"` | Service type of Grafana: `NodePort`, `ClusterIP` or `LoadBalancer`. |
 | `grafana.service.nodePort` | string | `""` | Node port of Grafana. Empty lets Kubernetes assign one. |
 | `grafana.adminUser` | string | `"admin"` | Grafana administrator name. |
-| `grafana.adminPassword` | string | `"admin"` | Grafana administrator password. Change it in production. |
-| `grafana.plugins` | list | Unity panel `1.0.0` | Plugins installed at startup (`<id>@<version>@<url>` for ZIP archives). |
-| `grafana.grafana.ini.plugins.allow_loading_unsigned_plugins` | string | `"ertis-unity-panel"` | Comma-separated ids of unsigned plugins allowed to load. |
+| `grafana.adminPassword` | string | `"admin"` | Grafana administrator password. Insecure default: change it. |
+| `timescaledb.auth.postgresPassword` | string | `"password"` | TimescaleDB `postgres` password. Insecure default: change it. |
+| `grafana.plugins` | list | Unity panel `1.0.0` and OpenTwins v2 app `2.0.0-alpha.1` | Plugins installed at startup (`<id>@<version>@<url>` for ZIP archives). |
+| `grafana."grafana.ini".plugins.allow_loading_unsigned_plugins` | string | `"ertis-unity-panel,ertis-opentwinsv2-app"` | Comma-separated ids of unsigned plugins allowed to load. |
+| `grafana."grafana.ini"."navigation.app_sections"."ertis-opentwinsv2-app"` | string | `"root -1700"` | Navigation section and sort weight of the OpenTwins v2 app. `root` shows it as a top-level menu entry instead of under "More apps"; remove it to restore the default. |
 | `grafana.persistence.enabled` | bool | `true` | Store the Grafana data in a PersistentVolumeClaim. |
 | `grafana.persistence.size` | string | `"1Gi"` | Size of the Grafana claim. |
 | `grafana.persistence.annotations` | object | `{helm.sh/resource-policy: keep}` | Annotations of the Grafana claim. The default keeps it on uninstall. |
@@ -468,7 +540,7 @@ All configuration is managed through a `values.yaml` file following standard Hel
 To deploy with your custom configuration:
 
 ```bash
-helm upgrade --install opentwinsv2-dev ertis/opentwinsv2 -n opentwinsv2 -f values.yaml
+helm upgrade --install opentwinsv2-dev ertis/opentwinsv2 --devel -n opentwinsv2 -f values.yaml --timeout 10m
 ```
 
 > [!IMPORTANT]

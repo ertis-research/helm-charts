@@ -1,0 +1,47 @@
+{{- $patch := .Values.opentwinsv2.temporaryPatches.eventsFastPathBenthos }}
+{{- if and $patch.enabled (include "opentwinsv2.hasTimescaledb" .) }}
+# TEMPORARY: remove for the beta. Consumer of the events "fast path"; its configuration is in
+# events-fast-path-benthos-configmap.yaml.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "opentwinsv2.fullname" . }}-events-fast-path-benthos
+  labels:
+    {{- include "opentwinsv2.labels" . | nindent 4 }}
+    app.kubernetes.io/component: events-fast-path-benthos
+spec:
+  replicas: {{ $patch.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "opentwinsv2.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: events-fast-path-benthos
+  template:
+    metadata:
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/temporary-patches/events-fast-path-benthos-configmap.yaml") . | sha256sum }}
+      labels:
+        {{- include "opentwinsv2.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: events-fast-path-benthos
+    spec:
+      containers:
+        - name: benthos
+          image: "{{ .Values.opentwinsv2.orchestration.benthosWorker.image.repository }}:{{ .Values.opentwinsv2.orchestration.benthosWorker.image.tag }}"
+          imagePullPolicy: {{ .Values.opentwinsv2.orchestration.benthosWorker.image.pullPolicy }}
+          args:
+            - "-c"
+            - "/config/benthos.yaml"
+          env:
+            {{- include "opentwinsv2.timescaledbAdminEnv" . | trim | nindent 12 }}
+          volumeMounts:
+            - name: config
+              mountPath: /config
+              readOnly: true
+          {{- with $patch.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+      volumes:
+        - name: config
+          configMap:
+            name: {{ include "opentwinsv2.fullname" . }}-events-fast-path-benthos
+{{- end }}

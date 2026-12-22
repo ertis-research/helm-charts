@@ -21,7 +21,8 @@ spec:
       restartPolicy: OnFailure
       containers:
         - name: ml-postgresql-init
-          image: postgres:15-alpine
+          image: "{{ .Values.opentwinsv2.dbInitJob.image.repository }}:{{ .Values.opentwinsv2.dbInitJob.image.tag }}"
+          imagePullPolicy: {{ .Values.opentwinsv2.dbInitJob.image.pullPolicy }}
           command:
             - /bin/sh
             - -c

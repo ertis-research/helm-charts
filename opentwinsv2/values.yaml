@@ -367,6 +367,94 @@ opentwinsv2:
     # - name: MY_VARIABLE
     #   value: "my-value"
 
+  # -- Provisioning of the OpenTwins v2 Grafana app plugin (`ertis-opentwinsv2-app`). The plugin itself is installed through
+  # `grafana.plugins`; this block only controls how it is configured. It has no effect when `grafana.enabled` is `false`.
+  grafanaApp:
+    # -- Create the provisioning ConfigMap that configures the plugin automatically with the services of this release.
+    # Set to `false` to configure the plugin manually from the Grafana interface.
+    enabled: true
+    # -- Id of the Grafana organization where the plugin is configured. `1` is the default organization.
+    orgId: 1
+    # -- Root URL (no trailing slash) of the OpenTwins v2 API used by the plugin. Leave empty to use the orchestration service
+    # of this release. Set it to use another endpoint, for example an external one.
+    apiUrl: ""
+    # -- Root URL (no trailing slash, without `/api`) of kMLOps. Leave empty to use the one of this release when it is deployed;
+    # if kMLOps is not deployed and this is empty, the machine learning features of the plugin are not configured.
+    mlApiUrl: ""
+    # -- Root URL (no trailing slash) of the Bentloy gateway. Leave empty to use the one of this release when it is deployed;
+    # if Bentloy is not deployed and this is empty, it is not configured.
+    bentloyApiUrl: ""
+    # -- Root URL (no trailing slash) of the inference pipelines API. Leave empty to use the one of this release when it is
+    # deployed; if it is not deployed and this is empty, it is not configured.
+    inferencePipelinesApiUrl: ""
+
+  # -- Container image of the post-install Job that restarts the OpenTwins services once Dapr is ready.
+  # It only needs `kubectl`; any image that provides it works. `alpine/k8s` is heavier than a plain kubectl image.
+  restartJob:
+    image:
+      # -- Image repository. The nodes must be able to pull from it.
+      repository: alpine/k8s
+      # -- Image tag. Use a specific tag for reproducible deployments.
+      tag: "1.38.0"
+      # -- Image pull policy. `IfNotPresent` pulls the image only if the node does not have it, `Always` checks the registry
+      # every time a pod starts, and `Never` requires the image to be already present on the node.
+      pullPolicy: IfNotPresent
+
+  # -- Container image of the Jobs that initialise PostgreSQL (TimescaleDB tables and machine learning databases).
+  # It only needs the `psql` and `pg_isready` clients; they work against the bundled PostgreSQL server.
+  dbInitJob:
+    image:
+      # -- Image repository. Set it to use a private mirror.
+      repository: postgres
+      # -- Image tag.
+      tag: "15-alpine"
+      # -- Image pull policy. `IfNotPresent` pulls the image only if the node does not have it, `Always` checks the registry
+      # every time a pod starts, and `Never` requires the image to be already present on the node.
+      pullPolicy: IfNotPresent
+
+  # -- TEMPORARY patches that work around features missing in the current alpha. They will be removed for the beta, so do not
+  # build on them. Each one can be disabled independently.
+  temporaryPatches:
+    # -- TEMPORARY: Job that initialises the Dgraph schema of the twins service (`PUT /graphdb/init`) once Dgraph and the twins
+    # service are healthy. It runs as a Helm hook after install and upgrade, so `helm install` waits for it (use `--timeout 10m`).
+    twinsSchemaInit:
+      # -- Run the Job. Set to `false` to initialise the schema manually with `PUT /graphdb/init` on the twins service.
+      enabled: true
+      # -- Container image of the Job. It needs `curl`.
+      image:
+        # -- Image repository.
+        repository: curlimages/curl
+        # -- Image tag.
+        tag: "8.24.0"
+        # -- Image pull policy. `IfNotPresent` pulls the image only if the node does not have it, `Always` checks the registry
+        # every time a pod starts, and `Never` requires the image to be already present on the node.
+        pullPolicy: IfNotPresent
+      # -- Seconds to wait between attempts while Dgraph or the twins service are not ready.
+      retryIntervalSeconds: 5
+      # -- Maximum seconds the Job may run. When exceeded, the Job fails and the Helm release operation fails.
+      activeDeadlineSeconds: 600
+      # -- Number of times the Job pod is recreated after a failure before the Job is marked as failed.
+      backoffLimit: 3
+      # -- Resource requests and limits of the Job container.
+      resources: {}
+    # -- TEMPORARY: Benthos Deployment that consumes the Kafka topic of the events "fast path" and stores each message in the
+    # `thing_test_data` table of TimescaleDB. It uses the Benthos image of `opentwinsv2.orchestration.benthosWorker.image`
+    # and the TimescaleDB connection of the release. It is not rendered when no TimescaleDB is configured.
+    eventsFastPathBenthos:
+      # -- Deploy the Benthos pipeline.
+      enabled: true
+      # -- Number of pods. Values greater than `1` share the topic partitions through the consumer group.
+      replicaCount: 1
+      # -- Kafka topic to read. It must match the topic that is hard-coded in the events service; change it only if that service does.
+      topic: thing.state.changed
+      # -- Kafka consumer group. Leave empty to use `<fullname>-events-fast-path`.
+      consumerGroup: ""
+      # -- SSL mode of the TimescaleDB connection. `disable` uses no TLS, `require` forces TLS without verifying the certificate,
+      # `verify-ca` and `verify-full` force TLS and verify the certificate authority (and the host name for `verify-full`).
+      sslMode: disable
+      # -- Resource requests and limits of the Benthos container.
+      resources: {}
+
   # -- Databases of kMLOps and the inference pipelines. They are created in the same PostgreSQL server as the OpenTwins data
   # (TimescaleDB, bundled or external), each one with its own database and user.
   machineLearningDatabase:
@@ -774,12 +862,14 @@ grafana:
   adminPassword: admin
   # -- Grafana plugins installed at startup, as a list of entries. A plugin from the Grafana catalog is written as `<id>` or
   # `<id>@<version>`, and a plugin from a ZIP archive as `<id>@<version>@<url>`. Unsigned plugins must also be listed in
-  # `grafana.grafana.ini.plugins.allow_loading_unsigned_plugins`. Changing the list takes effect on the next Grafana restart.
+  # `grafana."grafana.ini".plugins.allow_loading_unsigned_plugins`. Changing the list takes effect on the next Grafana restart.
+  # Because Helm replaces lists, a custom list must keep the entries below if you want to keep these plugins.
   plugins:
     # Unity panel, which displays Unity builds of the digital twins (public release of ertis-research/grafana-panel-unity).
     - ertis-unity-panel@1.0.0@https://github.com/ertis-research/grafana-panel-unity/releases/download/1.0.0/ertis-unity-panel.zip
-    # The OpenTwins v2 app plugin (`ertis-opentwinsv2-app`) is not configured yet. When it is available, add its entry here
-    # as `ertis-opentwinsv2-app@<version>@<archive-url>` and, if it is unsigned, add its id to `allow_loading_unsigned_plugins`.
+    # OpenTwins v2 app plugin (public release of ertis-research/grafana-app-opentwinsv2). It is configured automatically
+    # with the services of this release (see `opentwinsv2.grafanaApp`).
+    - ertis-opentwinsv2-app@2.0.0-alpha.1@https://github.com/ertis-research/grafana-app-opentwinsv2/releases/download/v2.0.0-alpha.1/ertis-opentwinsv2-app-2.0.0-alpha.1.zip
   # -- Contents of `grafana.ini`. It is merged with the defaults of the Grafana chart, which keep
   # `plugins.preinstall_auto_update` disabled.
   grafana.ini:
@@ -787,7 +877,24 @@ grafana:
     plugins:
       # -- Comma-separated ids of the unsigned plugins that Grafana may load. Loading unsigned code is a security risk:
       # list only plugins you trust. Add the id of every unsigned plugin installed with `plugins`.
-      allow_loading_unsigned_plugins: ertis-unity-panel
+      allow_loading_unsigned_plugins: ertis-unity-panel,ertis-opentwinsv2-app
+    # -- Navigation sections where app plugins are placed, as `<pluginId>: <sectionId> <sortWeight>`. By default Grafana lists
+    # apps under "More apps"; the section `root` shows the app as a top-level entry of the navigation menu, and a lower
+    # `sortWeight` places it higher. Remove the entry to move the OpenTwins v2 app back to "More apps".
+    navigation.app_sections:
+      # -- Position of the OpenTwins v2 app: top level of the navigation menu, near the top.
+      ertis-opentwinsv2-app: root -1700
+  # -- ConfigMaps mounted into the Grafana pod. The default entry mounts the provisioning file of the OpenTwins v2 app plugin
+  # created by this chart (`opentwinsv2.grafanaApp`) as the whole `/etc/grafana/provisioning/plugins` directory, so do not
+  # enable `grafana.sidecar.plugins` together with it. `name`, `mountPath`, `subPath` and `configMap` are rendered as templates.
+  # The mount is optional, so Grafana starts with an empty directory if the ConfigMap does not exist (for example with
+  # `opentwinsv2.grafanaApp.enabled: false`). Because Helm replaces lists, a custom list must keep this entry to keep the plugin configured.
+  extraConfigmapMounts:
+    - name: opentwinsv2-grafana-app
+      mountPath: /etc/grafana/provisioning/plugins
+      configMap: '{{ .Release.Name }}-opentwinsv2-grafana-app'
+      readOnly: true
+      optional: true
   # -- Storage of Grafana.
   persistence:
     # -- Store the Grafana data (dashboards, data sources, users) in a PersistentVolumeClaim. If `false`, it is lost

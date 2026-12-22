@@ -6,7 +6,7 @@ metadata:
     {{- include "opentwinsv2.labels" . | nindent 4 }}
   annotations:
     "helm.sh/hook": post-install,post-upgrade
-    "helm.sh/hook-weight": "-5"
+    "helm.sh/hook-weight": "5"
     "helm.sh/hook-delete-policy": hook-succeeded
 spec:
   template:
@@ -18,7 +18,8 @@ spec:
       restartPolicy: Never
       containers:
         - name: kubectl
-          image: bitnami/kubectl:latest
+          image: "{{ .Values.opentwinsv2.restartJob.image.repository }}:{{ .Values.opentwinsv2.restartJob.image.tag }}"
+          imagePullPolicy: {{ .Values.opentwinsv2.restartJob.image.pullPolicy }}
           command:
             - "sh"
             - "-c"

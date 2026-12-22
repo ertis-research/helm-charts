@@ -1,0 +1,34 @@
+{{- $patch := .Values.opentwinsv2.temporaryPatches.eventsFastPathBenthos }}
+{{- if and $patch.enabled (include "opentwinsv2.hasTimescaledb" .) }}
+# TEMPORARY: remove for the beta. Benthos pipeline of the events "fast path": it reads the state changes that the events
+# service publishes to Kafka and stores them in the thing_test_data table of TimescaleDB.
+# Credentials are never written here: the DSN is built from environment variables taken from Secrets.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "opentwinsv2.fullname" . }}-events-fast-path-benthos
+  labels:
+    {{- include "opentwinsv2.labels" . | nindent 4 }}
+    app.kubernetes.io/component: events-fast-path-benthos
+data:
+  benthos.yaml: |
+    input:
+      kafka:
+        addresses:
+          - {{ include "opentwinsv2.kafkaBrokers" . | quote }}
+        topics:
+          - {{ $patch.topic | quote }}
+        consumer_group: {{ $patch.consumerGroup | default (printf "%s-events-fast-path" (include "opentwinsv2.fullname" .)) | quote }}
+    output:
+      sql_raw:
+        driver: postgres
+        dsn: "host=${PGHOST} port=${PGPORT} user=${PGUSER} password='${PGPASSWORD}' dbname=${PGDATABASE} sslmode={{ $patch.sslMode }}"
+        query: |
+          INSERT INTO thing_test_data (thing_id, payload)
+          VALUES ($1, $2)
+        args_mapping: |
+          root = [
+            this.data.thingId,
+            this.data.without("thingId").string()
+          ]
+{{- end }}

@@ -1,0 +1,42 @@
+{{- $app := .Values.opentwinsv2.grafanaApp }}
+{{- if and .Values.grafana.enabled $app.enabled }}
+{{- $mlApiUrl := $app.mlApiUrl }}
+{{- if and (not $mlApiUrl) (include "opentwinsv2.mlEnabled" (dict "name" "kmlops" "context" .)) }}
+{{- $mlApiUrl = include "opentwinsv2.kmlopsUrl" . }}
+{{- end }}
+{{- $bentloyApiUrl := $app.bentloyApiUrl }}
+{{- if and (not $bentloyApiUrl) (include "opentwinsv2.mlEnabled" (dict "name" "bentloy" "context" .)) }}
+{{- $bentloyApiUrl = include "opentwinsv2.bentloyUrl" . }}
+{{- end }}
+{{- $pipelinesApiUrl := $app.inferencePipelinesApiUrl }}
+{{- if and (not $pipelinesApiUrl) (include "opentwinsv2.inferencePipelinesEnabled" .) }}
+{{- $pipelinesApiUrl = include "opentwinsv2.inferencePipelinesUrl" . }}
+{{- end }}
+# Provisioning file of the OpenTwins v2 Grafana app plugin. It is mounted by `grafana.extraConfigmapMounts`
+# and its name must match the one used there.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-opentwinsv2-grafana-app
+  labels:
+    {{- include "opentwinsv2.labels" . | nindent 4 }}
+    app.kubernetes.io/component: grafana-app-provisioning
+data:
+  opentwinsv2-app.yaml: |
+    apiVersion: 1
+    apps:
+      - type: ertis-opentwinsv2-app
+        org_id: {{ $app.orgId }}
+        disabled: false
+        jsonData:
+          apiUrl: {{ $app.apiUrl | default (include "opentwinsv2.orchestrationUrl" .) | quote }}
+          {{- if $mlApiUrl }}
+          mlApiUrl: {{ $mlApiUrl | quote }}
+          {{- end }}
+          {{- if $bentloyApiUrl }}
+          bentloyApiUrl: {{ $bentloyApiUrl | quote }}
+          {{- end }}
+          {{- if $pipelinesApiUrl }}
+          inferencePipelinesApiUrl: {{ $pipelinesApiUrl | quote }}
+          {{- end }}
+{{- end }}

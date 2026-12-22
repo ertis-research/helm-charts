@@ -463,3 +463,56 @@ Fail with a clear message when the machine learning settings are inconsistent.
 {{- end }}
 {{- end }}
 {{- end }}
+
+{{/*
+In-cluster URL of the orchestration service, without trailing slash. It is the entry point of the platform.
+*/}}
+{{- define "opentwinsv2.orchestrationUrl" -}}
+{{- printf "http://%s-orchestration.%s.svc.cluster.local:%v" (include "opentwinsv2.fullname" .) .Release.Namespace (.Values.opentwinsv2.orchestration.service.port | default 80) }}
+{{- end }}
+
+{{/*
+In-cluster URL of the twins service, without trailing slash.
+*/}}
+{{- define "opentwinsv2.twinsUrl" -}}
+{{- printf "http://%s-twins.%s.svc.cluster.local:%v" (include "opentwinsv2.fullname" .) .Release.Namespace (.Values.opentwinsv2.twins.service.port | default 80) }}
+{{- end }}
+
+{{/*
+Address (host:port, without scheme) of the Dgraph Alpha HTTP endpoint: external if configured, bundled otherwise.
+*/}}
+{{- define "opentwinsv2.dgraphHttpAddress" -}}
+{{- if .Values.opentwinsv2.externalDgraph.host }}
+{{- printf "%s:%v" .Values.opentwinsv2.externalDgraph.host .Values.opentwinsv2.externalDgraph.httpPort }}
+{{- else }}
+{{- printf "%s-dgraph-alpha.%s.svc.cluster.local:%v" .Release.Name .Release.Namespace (.Values.dgraph.alpha.service.httpPort | default 8080) }}
+{{- end }}
+{{- end }}
+
+{{/*
+In-cluster URL of kMLOps, without the /api suffix and trailing slash.
+*/}}
+{{- define "opentwinsv2.kmlopsUrl" -}}
+{{- printf "http://%s.%s.svc.cluster.local:%v" (include "kmlops.fullname" .Subcharts.kmlops) .Release.Namespace .Values.kmlops.service.port }}
+{{- end }}
+
+{{/*
+In-cluster URL of the Bentloy gateway, without trailing slash.
+*/}}
+{{- define "opentwinsv2.bentloyUrl" -}}
+{{- printf "http://%s.%s.svc.cluster.local:%v" (include "bentloy.gatewayName" .Subcharts.bentloy) .Release.Namespace .Values.bentloy.service.port }}
+{{- end }}
+
+{{/*
+In-cluster URL of the inference pipelines API, without trailing slash.
+*/}}
+{{- define "opentwinsv2.inferencePipelinesUrl" -}}
+{{- printf "http://%s-inference-pipelines.%s.svc.cluster.local:%v" (include "opentwinsv2.fullname" .) .Release.Namespace .Values.opentwinsv2.inferencePipelines.service.port }}
+{{- end }}
+
+{{/*
+Whether the temporary patches that need TimescaleDB can run: bundled or external TimescaleDB. Empty means no.
+*/}}
+{{- define "opentwinsv2.hasTimescaledb" -}}
+{{- if or .Values.timescaledb.enabled .Values.opentwinsv2.externalTimescaledb.host }}true{{ end }}
+{{- end }}
